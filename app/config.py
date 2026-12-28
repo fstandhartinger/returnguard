@@ -16,7 +16,7 @@ class Settings:
     stripe_secret_key: str = os.getenv("STRIPE_SECRET_KEY", "").strip()
     stripe_price_starter: str = os.getenv("STRIPE_PRICE_STARTER", "price_1Urc28CozVR51Oga41xdVcPm").strip()
     stripe_price_scale: str = os.getenv("STRIPE_PRICE_SCALE", "price_1Urc2ACozVR51OgamwLBef9s").strip()
-    app_secret: str = os.getenv("APP_SECRET", "damagegate-dev-secret-change-in-prod").strip()
+    app_secret: str = os.getenv("APP_SECRET", "").strip()
     stats_token: str = os.getenv("STATS_TOKEN", "").strip()
     data_dir: str = os.getenv("DATA_DIR", "/srv/data").strip()
     git_sha: str = os.getenv("GIT_SHA", "dev").strip()

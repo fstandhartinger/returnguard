@@ -34,6 +34,8 @@ _SUB_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def derive_api_token(settings: Settings, subscription_id: str) -> str:
+    if not settings.app_secret:
+        raise RuntimeError("APP_SECRET is not configured.")
     sig = hmac.new(
         settings.app_secret.encode("utf-8"),
         f"dg-v1:{subscription_id}".encode("utf-8"),
@@ -43,12 +45,16 @@ def derive_api_token(settings: Settings, subscription_id: str) -> str:
 
 
 def derive_portal_token(settings: Settings, customer_id: str, subscription_id: str, expires_at: int) -> str:
+    if not settings.app_secret:
+        raise RuntimeError("APP_SECRET is not configured.")
     msg = f"dg-portal-v1:{customer_id}:{subscription_id}:{expires_at}".encode("utf-8")
     sig = hmac.new(settings.app_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
     return f"{customer_id}.{subscription_id}.{expires_at}.{sig}"
 
 
 def verify_portal_token(settings: Settings, token: str) -> tuple[str, str] | None:
+    if not settings.app_secret:
+        return None
     parts = (token or "").strip().split(".")
     if len(parts) != 4:
         return None
@@ -66,6 +72,8 @@ def verify_portal_token(settings: Settings, token: str) -> tuple[str, str] | Non
 
 
 def verify_api_token(settings: Settings, token: str) -> dict[str, Any] | None:
+    if not settings.app_secret:
+        return None
     if not token or not (token.startswith("dg_live_") or token.startswith("rg_live_")):
         return None
     prefix = "dg_live_" if token.startswith("dg_live_") else "rg_live_"

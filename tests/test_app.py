@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import io
+import os
 from unittest.mock import AsyncMock, patch
+
+os.environ.setdefault("APP_SECRET", "pytest-ephemeral-signing-key-only")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -327,4 +330,16 @@ def test_sqlite_rate_limit_shared_across_workers_r2_1(tmp_path):
         w1.check_rate_limit(req, "photo_demo", 3)[0],
     ]
     assert results == [True, True, True, False, False]
+
+
+def test_empty_app_secret_fails_closed():
+    from app.config import Settings
+    from app.billing import derive_api_token, verify_api_token, verify_portal_token
+
+    empty_s = Settings(app_secret="")
+    with pytest.raises(RuntimeError):
+        derive_api_token(empty_s, "sub_123")
+    assert verify_api_token(empty_s, "dg_live_sub_123_deadbeef") is None
+    assert verify_portal_token(empty_s, "cus_1.sub_1.9999999999.deadbeef") is None
+
 
