@@ -53,11 +53,15 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 @app.middleware("http")
 async def host_redirect_and_security_headers(request: Request, call_next):
     host = (request.headers.get("host") or "").split(":")[0].lower()
-    if host in settings.legacy_hosts and request.url.path != "/healthz":
+    if (
+        host in settings.legacy_hosts
+        and request.method in ("GET", "HEAD")
+        and not request.url.path.startswith(settings.legacy_direct_prefixes)
+    ):
         target = f"{settings.app_base_url}{request.url.path}"
         if request.url.query:
             target += f"?{request.url.query}"
-        return RedirectResponse(url=target, status_code=301)
+        return RedirectResponse(url=target, status_code=301, headers={"Cache-Control": "public, max-age=3600"})
 
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -261,6 +265,14 @@ async def robots_txt() -> PlainTextResponse:
         f"Sitemap: {settings.app_base_url}/sitemap.xml\n"
     )
     return PlainTextResponse(body, media_type="text/plain; charset=utf-8")
+
+
+INDEXNOW_KEY = "a9cde18e73bf252dc56dd2c5c08892a9"  # public by design (indexnow.org)
+
+
+@app.get(f"/{INDEXNOW_KEY}.txt", response_class=PlainTextResponse)
+async def indexnow_key() -> PlainTextResponse:
+    return PlainTextResponse(INDEXNOW_KEY)
 
 
 @app.get("/sitemap.xml")

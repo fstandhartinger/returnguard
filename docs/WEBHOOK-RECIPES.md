@@ -1,10 +1,10 @@
 # DamageGate Webhook & API Recipes (Shopify Flow, Gorgias, ReturnGO, Loop & AfterShip)
 
-DamageGate accepts **JSON with HTTPS `photo_url`** (SSRF-protected, public IPs only), **JSON with `photo_base64`**, or **multipart file upload** on `POST https://damagegate.app.mintapis.com/api/v1/webhook/return-photo`.
+DamageGate accepts **JSON with HTTPS `photo_url`** (SSRF-protected, public IPs only), **JSON with `photo_base64`**, or **multipart file upload** on `POST https://damagegate.decisionmodels.io/api/v1/webhook/return-photo`.
 
 ## 1. JSON Photo Webhook (Shopify Flow *Send HTTP request* & Gorgias HTTP Integrations)
 ```bash
-curl -X POST https://damagegate.app.mintapis.com/api/v1/webhook/return-photo \
+curl -X POST https://damagegate.decisionmodels.io/api/v1/webhook/return-photo \
   -H "Authorization: Bearer dg_live_YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -49,7 +49,7 @@ Use `decision.recommended_tag` (`dg:auto-approve`, `dg:reshoot`, or `dg:human-re
 
 ## 2. Returns CSV Batch Audit (ReturnGO Premium/Pro, Loop, AfterShip, Shopify Admin)
 ```bash
-curl -X POST https://damagegate.app.mintapis.com/api/v1/webhook/return-csv \
+curl -X POST https://damagegate.decisionmodels.io/api/v1/webhook/return-csv \
   -H "Authorization: Bearer dg_live_YOUR_TOKEN" \
   -F "csv_file=@shopify-returns-export.csv"
 ```
@@ -59,6 +59,6 @@ curl -X POST https://damagegate.app.mintapis.com/api/v1/webhook/return-csv \
 
 ## 3. Check Quota & Manage Billing
 ```bash
-curl -H "Authorization: Bearer dg_live_YOUR_TOKEN" https://damagegate.app.mintapis.com/api/v1/usage
+curl -H "Authorization: Bearer dg_live_YOUR_TOKEN" https://damagegate.decisionmodels.io/api/v1/usage
 ```
-Or visit `https://damagegate.app.mintapis.com/manage` to check remaining checks and open the Stripe Customer Portal.
+Or visit `https://damagegate.decisionmodels.io/manage` to check remaining checks and open the Stripe Customer Portal.

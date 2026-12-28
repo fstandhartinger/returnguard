@@ -7,8 +7,10 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "DamageGate"
-    app_base_url: str = os.getenv("APP_BASE_URL", "https://damagegate.app.mintapis.com").rstrip("/")
-    legacy_hosts: tuple[str, ...] = ("returnguard.app.mintapis.com",)
+    app_base_url: str = os.getenv("APP_BASE_URL", "https://damagegate.decisionmodels.io").rstrip("/")
+    legacy_hosts: tuple[str, ...] = ("damagegate.app.mintapis.com", "returnguard.app.mintapis.com")
+    # Served on the old hosts without a redirect: API, webhooks, running checkouts, files
+    legacy_direct_prefixes: tuple[str, ...] = ("/api/", "/checkout/", "/static/", "/healthz")
     dm_api_base_url: str = os.getenv("DM_API_BASE_URL", "https://api.decisionmodels.io").rstrip("/")
     dm_api_key: str = os.getenv("DM_API_KEY", "").strip()
     dm_model: str = "reax-1.5"  # Locked strictly to EU-TEE reax-1.5

@@ -38,9 +38,19 @@ def test_healthz_get_and_head():
 
 
 def test_legacy_host_redirects_301():
-    r = client.get("/returngo-loop-addon?ref=x", headers={"Host": "returnguard.app.mintapis.com"}, follow_redirects=False)
-    assert r.status_code == 301
-    assert r.headers["location"] == "https://damagegate.app.mintapis.com/returngo-loop-addon?ref=x"
+    for host in ("returnguard.app.mintapis.com", "damagegate.app.mintapis.com"):
+        r = client.get("/returngo-loop-addon?ref=x", headers={"Host": host}, follow_redirects=False)
+        assert r.status_code == 301
+        assert r.headers["location"] == "https://damagegate.decisionmodels.io/returngo-loop-addon?ref=x"
+
+
+def test_legacy_host_serves_api_and_checkout_without_redirect():
+    h = {"Host": "damagegate.app.mintapis.com"}
+    for path in ("/api/v1/webhook/return-photo", "/api/v1/webhook/return-csv"):
+        assert client.post(path, headers=h, json={}, follow_redirects=False).status_code == 401
+    assert client.get("/api/v1/usage", headers=h, follow_redirects=False).status_code == 401
+    assert client.get("/checkout/success?session_id=x", headers=h, follow_redirects=False).status_code == 200
+    assert client.get("/static/samples/cracked-mug.jpg", headers=h, follow_redirects=False).status_code == 200
 
 
 def test_html_404_page():
