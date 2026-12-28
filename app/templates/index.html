@@ -1,0 +1,482 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "ReturnGuard",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Web, Shopify, Webhook API",
+  "url": "{{ base_url }}/",
+  "description": "Multimodal EU-TEE damage photo pre-screening and return-reason CSV audit add-on for Shopify, ReturnGO, Loop Returns, AfterShip, and Gorgias.",
+  "offers": [
+    {
+      "@type": "Offer",
+      "name": "Free Live Check",
+      "price": "0",
+      "priceCurrency": "EUR"
+    },
+    {
+      "@type": "Offer",
+      "name": "Starter (1,000 checks/month)",
+      "price": "49",
+      "priceCurrency": "EUR",
+      "priceSpecification": {
+        "@type": "UnitPriceSpecification",
+        "price": "49",
+        "priceCurrency": "EUR",
+        "billingDuration": "P1M",
+        "valueAddedTaxIncluded": false
+      }
+    },
+    {
+      "@type": "Offer",
+      "name": "3PL / Scale (5,000 checks/month)",
+      "price": "129",
+      "priceCurrency": "EUR",
+      "priceSpecification": {
+        "@type": "UnitPriceSpecification",
+        "price": "129",
+        "priceCurrency": "EUR",
+        "billingDuration": "P1M",
+        "valueAddedTaxIncluded": false
+      }
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does ReturnGuard automatically reject customer returns?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ReturnGuard is strictly an advisory intake routing gate. It can fast-track clear low-value damage claims or ask for a clearer photo, while every inconsistent, high-value, or uncertain claim routes to a human CX agent for the final decision."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Are customer damage photos or CSV files stored?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ReturnGuard processes photos and CSV rows strictly in volatile memory on attested European Trusted Execution Environments (EU-TEE, reax-1.5). EXIF metadata is stripped before inference and buffers are discarded immediately after returning the result."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I have to replace ReturnGO, Loop, or AfterShip?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ReturnGuard plugs into your existing Shopify returns portal or helpdesk via a single HTTPS webhook or CSV upload, saving you from upgrading to $297–$340/mo enterprise portal tiers."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How does pricing compare to ReturnGO Pro, Loop Advanced, Claimlane, and Gorgias AI?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ReturnGuard Starter is €49/month net flat for 1,000 checks/month (and €129/month net for 5,000 checks/month on 3PL/Scale), compared to published list prices of $297/mo for ReturnGO Pro, $340/mo for Loop Advanced, $800/mo for Claimlane Core, and ~$1/resolution for Gorgias AI."
+      }
+    }
+  ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<section class="hero" id="demo">
+  <div class="container">
+    <div class="hero-head">
+      <span class="eyebrow">EU-TEE Zero Retention · reax-1.5 Multimodal · No Login Required</span>
+      <h1>Verify Return Damage Photos &amp; Audit Return Reasons — <span class="accent">for €49/mo Flat</span></h1>
+      <p class="hero-sub">
+        Pre-screen customer damage photos in one attested European TEE call and uncover hidden SKU defects &amp; fee-avoidance mismatches in your Shopify, ReturnGO, Loop, or AfterShip CSV.
+        Skip $297–$340/mo portal upgrades. Final denials stay 100% human-reviewed.
+      </p>
+      <div class="hero-proof-strip">
+        <span><i class="dot-green"></i> 3 typed decisions in 1 EU-TEE call</span>
+        <span><i class="dot-green"></i> Photos discarded immediately (0 bytes stored)</span>
+        <span><i class="dot-green"></i> Under $0.10 / 1,000 images unit economics</span>
+        <span><i class="dot-green"></i> GDPR Art. 28 AVV/DPA included</span>
+      </div>
+    </div>
+
+    <div class="workbench" aria-label="Interactive ReturnGuard Live Demo">
+      <div class="workbench-tabs" role="tablist">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="photo">
+          1. Test a Damage Photo <span class="pill pill-emerald" id="photo-quota-badge">{{ free_photo_remaining }} of {{ free_photo_limit }} free today</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="csv">
+          2. Audit a Returns CSV <span class="pill pill-slate">Up to {{ free_csv_max_rows }} rows free</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: DAMAGE PHOTO GATE -->
+      <div class="tab-panel active" id="panel-photo" role="tabpanel">
+        <div class="demo-grid">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:0.88rem">Click a real return scenario (runs live EU-TEE check):</strong>
+              <span style="font-size:0.78rem;color:#64748b">Or upload your own product photo below</span>
+            </div>
+            <div class="sample-grid">
+              {% for sid, s in sample_photos.items() %}
+              <button type="button" class="sample-card {{ 'selected' if sid == 'cracked-mug' else '' }}" data-sample-id="{{ sid }}">
+                <img class="sample-thumb" src="/static/samples/{{ s.filename }}" alt="{{ s.label }}" loading="eager" width="240" height="180">
+                <div class="sample-title">{{ s.label }}</div>
+                <div class="sample-meta">{{ s.badge }} · €{{ "%.0f"|format(s.item_value_eur) }}</div>
+              </button>
+              {% endfor %}
+            </div>
+
+            <form id="photo-demo-form" enctype="multipart/form-data">
+              <input type="hidden" id="photo-sample-id" name="sample_id" value="cracked-mug">
+
+              <div class="upload-box">
+                <div>
+                  <strong>Upload your own damage photo</strong>
+                  <div style="font-size:0.76rem;color:#64748b">JPEG, PNG, or WebP up to 6 MiB · EXIF stripped · never saved</div>
+                </div>
+                <input type="file" id="photo-file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label="Upload product damage photo">
+              </div>
+
+              <div class="form-row">
+                <div class="field">
+                  <label for="photo-sku-code">SKU Code</label>
+                  <input type="text" id="photo-sku-code" name="sku_code" value="{{ sample_photos['cracked-mug'].sku_code }}">
+                </div>
+                <div class="field">
+                  <label for="photo-item-value">Item Value (EUR)</label>
+                  <input type="number" id="photo-item-value" name="item_value_eur" step="0.01" min="0" value="{{ '%.2f'|format(sample_photos['cracked-mug'].item_value_eur) }}">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="field">
+                  <label for="photo-sku-title">SKU Description</label>
+                  <input type="text" id="photo-sku-title" name="sku_title" value="{{ sample_photos['cracked-mug'].sku_title }}">
+                </div>
+                <div class="field">
+                  <label for="photo-claimed-reason">Claimed Return Reason</label>
+                  <input type="text" id="photo-claimed-reason" name="claimed_reason" value="{{ sample_photos['cracked-mug'].claimed_reason }}">
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="photo-customer-note">Customer Comment</label>
+                <textarea id="photo-customer-note" name="customer_note" rows="2">{{ sample_photos['cracked-mug'].customer_note }}</textarea>
+              </div>
+
+              <button type="submit" id="photo-submit-btn" class="btn btn-primary btn-lg btn-block">
+                Run Live EU-TEE Damage Photo Gate →
+              </button>
+              <div style="margin-top:8px;font-size:0.77rem;color:#64748b;text-align:center">
+                Runs live on attested European <code>reax-1.5</code> · 1 multimodal call, 3 typed decisions · human review required for denials.
+              </div>
+            </form>
+          </div>
+
+          <div class="result-pane" id="photo-result-pane" aria-live="polite">
+            <div class="result-empty">
+              <span class="pill pill-emerald" style="margin-bottom:10px">Live EU-TEE Multimodal Gate</span>
+              <h3>Click any sample photo or run the check</h3>
+              <p style="margin:0 0 14px;font-size:0.9rem">
+                ReturnGuard runs deterministic resolution, sharpness, exposure, and perceptual-hash checks in RAM, then asks <code>reax-1.5</code> three calibrated questions in a single European TEE call:
+              </p>
+              <ol style="text-align:left;max-width:340px;margin:0 auto;font-size:0.86rem;color:#334155;padding-left:20px;line-height:1.7">
+                <li><strong>Damage consistent?</strong> — Calibrated probability <code>0–100%</code></li>
+                <li><strong>Photo usable &amp; sharp?</strong> — Catches dark/blurry boxes</li>
+                <li><strong>Routing recommendation</strong> — Fast-track approve, request clearer photo, or human review</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: RETURNS CSV AUDIT -->
+      <div class="tab-panel" id="panel-csv" role="tabpanel">
+        <div id="csv-demo">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+            <div>
+              <strong style="font-size:0.98rem">Expose hidden SKU defects &amp; return-reason fee avoidance in seconds</strong>
+              <div style="font-size:0.84rem;color:#64748b">Works with Shopify, ReturnGO, Loop Returns, and AfterShip CSV exports (free preview up to {{ free_csv_max_rows }} rows, 0 login).</div>
+            </div>
+            <button type="button" id="csv-load-sample-btn" class="btn btn-dark btn-sm">
+              1-Click: Load &amp; Audit 18-Row Shopify Sample CSV →
+            </button>
+          </div>
+
+          <form id="csv-demo-form" enctype="multipart/form-data">
+            <div class="upload-box">
+              <div>
+                <strong>Upload a Returns CSV export</strong>
+                <div style="font-size:0.76rem;color:#64748b">Auto-detects Shopify / ReturnGO / Loop / AfterShip columns · processed in RAM only</div>
+              </div>
+              <input type="file" id="csv-file-input" name="csv_file" accept=".csv,text/csv" aria-label="Upload returns CSV file">
+            </div>
+
+            <div class="field">
+              <label for="csv-text-input">Or paste CSV rows directly (columns: <code>order_id, sku, product_title, return_reason, customer_comment, item_value_eur</code>)</label>
+              <textarea id="csv-text-input" name="csv_text" rows="5" placeholder="Click 'Load & Audit 18-Row Shopify Sample CSV' above or paste your own CSV rows here..."></textarea>
+            </div>
+
+            <button type="submit" id="csv-submit-btn" class="btn btn-primary btn-lg">
+              Audit Returns CSV on EU-TEE →
+            </button>
+          </form>
+
+          <div id="csv-result-pane" style="margin-top:20px" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- COMPETITOR PRICE ANCHOR -->
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">Verified Market Pricing (Checked Dec 2026)</span>
+      <h2>Add Damage Photo &amp; Reason Auditing Without a $300/mo Portal Upgrade</h2>
+      <p>
+        Most return portals force customers to upload a photo — then still dump every photo onto a human CX agent unless you upgrade to enterprise tiers. ReturnGuard adds an attested EU-TEE pre-screening gate for €49/mo flat.
+      </p>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tool / Tier</th>
+            <th>Published List Price</th>
+            <th>Damage Photo Gate</th>
+            <th>Reason vs. Comment SKU Audit</th>
+            <th>EU-TEE Zero Retention</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="background:#ecfdf5">
+            <td><strong>ReturnGuard Starter</strong></td>
+            <td><strong>€49 / mo net</strong> <span style="color:#047857">(1,000 checks)</span></td>
+            <td><strong>Included</strong> (3 typed checks / 1 call)</td>
+            <td><strong>Included</strong> (CSV + Webhook)</td>
+            <td><strong>Yes</strong> (<code>reax-1.5</code> EU-TEE)</td>
+          </tr>
+          <tr>
+            <td><strong>ReturnGuard 3PL / Scale</strong></td>
+            <td><strong>€129 / mo net</strong> <span style="color:#475569">(5,000 checks)</span></td>
+            <td><strong>Included</strong> (multi-store / 3PL)</td>
+            <td><strong>Included</strong> (full SKU defect reports)</td>
+            <td><strong>Yes</strong> (<code>reax-1.5</code> EU-TEE)</td>
+          </tr>
+          <tr>
+            <td>ReturnGO Pro</td>
+            <td>$297 / mo <span style="color:#64748b">(returngo.ai/pricing)</span></td>
+            <td>Enterprise / Pro tier add-on</td>
+            <td>Portal analytics only</td>
+            <td>No EU-TEE attestation</td>
+          </tr>
+          <tr>
+            <td>Loop Returns Advanced</td>
+            <td>$340 / mo <span style="color:#64748b">(loopreturns.com/pricing)</span></td>
+            <td>Manual review queue by default</td>
+            <td>Basic reason reporting</td>
+            <td>US cloud hosting</td>
+          </tr>
+          <tr>
+            <td>Claimlane Core</td>
+            <td>$800 / mo <span style="color:#64748b">(claimlane.com/pricing)</span></td>
+            <td>Workflow-based review</td>
+            <td>Claims workflow only</td>
+            <td>No EU-TEE attestation</td>
+          </tr>
+          <tr>
+            <td>Gorgias AI</td>
+            <td>~$1.00 / automated resolution <span style="color:#64748b">(gorgias.com/pricing)</span></td>
+            <td>Ticket-level LLM (~$1/ticket)</td>
+            <td>No SKU CSV defect heatmap</td>
+            <td>US cloud LLM</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:0.78rem;color:#64748b;margin-top:10px">
+      Competitor prices reflect publicly listed pricing pages checked 27 Dec 2026 (ReturnGO, Loop Returns, Claimlane, Gorgias). Underlying multimodal EU-TEE inference on <code>reax-1.5</code> is priced at $0.285 per 1M image input tokens (output free), enabling under $0.10 per 1,000 screened images.
+    </p>
+  </div>
+</section>
+
+<!-- HOW IT WORKS: RULES + EU-TEE DECISION MODEL -->
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">Why Decision Models + Rules Beat Raw LLMs</span>
+      <h2>Deterministic Pre-Checks + Calibrated EU-TEE Probabilities</h2>
+      <p>
+        We never waste tokens asking a chat model to write prose essays. Deterministic rules handle resolution, sharpness, EXIF stripping, perceptual duplicate hashes, and item-value ceilings; <code>reax-1.5</code> outputs exact calibrated probabilities in one call.
+      </p>
+    </div>
+
+    <div class="cards-3">
+      <div class="card">
+        <span class="pill pill-emerald" style="margin-bottom:10px">Step 1 · Deterministic RAM Gate</span>
+        <h3>Strip EXIF, Score Blur &amp; Hash Duplicates</h3>
+        <p>Every upload is decoded in RAM, EXIF metadata is stripped (removing GPS/camera tags), sharpness and brightness are scored, and a 64-bit perceptual dHash flags recycled photos — with 0 bytes written to disk.</p>
+      </div>
+      <div class="card">
+        <span class="pill pill-emerald" style="margin-bottom:10px">Step 2 · Single EU-TEE Call</span>
+        <h3>3 Typed Questions on Attested EU Hardware</h3>
+        <p>One call to <code>reax-1.5</code> (AMD SEV-SNP + NVIDIA Confidential Computing in the EU) evaluates visual damage consistency, photo inspectability, and intake routing probabilities simultaneously.</p>
+      </div>
+      <div class="card">
+        <span class="pill pill-amber" style="margin-bottom:10px">Step 3 · Human-in-the-Loop Guard</span>
+        <h3>Fast-Track Low Value, Escalate Denials</h3>
+        <p>Clear low-value damage auto-approves immediately; blurry boxes trigger an automated reshoot request; high-value or inconsistent claims route to a human CX agent — never auto-rejecting a consumer.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- WEBHOOK RECIPES -->
+<section class="section section-alt" id="webhooks">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">5-Minute Integration</span>
+      <h2>Drop-In Webhook for ReturnGO, Loop, AfterShip &amp; Gorgias</h2>
+      <p>Keep your existing Shopify return portal. Send new photo claims or weekly CSV exports to ReturnGuard and route tickets automatically based on the returned JSON decision.</p>
+    </div>
+
+    <div class="cards-2">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0">Damage Photo Webhook</h3>
+          <button type="button" class="btn btn-outline btn-sm" data-copy-target="snippet-photo-curl">Copy curl</button>
+        </div>
+        <pre class="code-block" id="snippet-photo-curl">curl -X POST {{ base_url }}/api/v1/webhook/return-photo \
+  -H "Authorization: Bearer rg_live_YOUR_TOKEN" \
+  -F "sku_code=SKU-MUG-CER-02" \
+  -F "sku_title=Matte Ceramic Mug 350ml" \
+  -F "claimed_reason=Arrived damaged" \
+  -F "item_value_eur=24.00" \
+  -F "photo=@customer-claim.jpg"</pre>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0">Returns CSV Audit Webhook</h3>
+          <button type="button" class="btn btn-outline btn-sm" data-copy-target="snippet-csv-curl">Copy curl</button>
+        </div>
+        <pre class="code-block" id="snippet-csv-curl">curl -X POST {{ base_url }}/api/v1/webhook/return-csv \
+  -H "Authorization: Bearer rg_live_YOUR_TOKEN" \
+  -F "csv_file=@shopify-returns-export.csv"
+
+# Returns JSON with:
+# - summary (mismatch_rate_pct, sku_defect_count)
+# - sku_heatmap (critical / warning / healthy per SKU)
+# - rows (calibrated probabilities per order)</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PRICING -->
+<section class="section" id="pricing">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">Simple Flat Pricing · Cancel Anytime</span>
+      <h2>Predictable Monthly Plans — Zero Per-Ticket Surprises</h2>
+      <p>Start free above the fold with no account. Upgrade in one click via Stripe Checkout (B2B VAT reverse charge &amp; EU invoices handled automatically).</p>
+    </div>
+
+    <div class="pricing-grid">
+      <div class="price-card">
+        <div>
+          <span class="pill pill-slate">No Login Required</span>
+          <h3 style="margin:10px 0 0">Free Live Check</h3>
+          <div class="price-tag">€0 <small>/ instant</small></div>
+          <p style="font-size:0.86rem;color:#64748b;margin:0">Test real EU-TEE accuracy on your own photos and CSV before paying a cent.</p>
+          <ul class="feature-list">
+            <li>3 live Damage Photo Gate checks / day</li>
+            <li>Up to 100 returns CSV rows parsed (20 live EU-TEE rows/run)</li>
+            <li>Full SKU Defect &amp; Mislabeling Heatmap</li>
+            <li>Zero retention on attested EU-TEE hardware</li>
+          </ul>
+        </div>
+        <a href="/#demo" class="btn btn-outline btn-block">Test Free Above ↑</a>
+      </div>
+
+      <div class="price-card featured">
+        <div>
+          <span class="pill pill-emerald">Most Popular · DTC Brands</span>
+          <h3 style="margin:10px 0 0">Starter</h3>
+          <div class="price-tag">€49 <small>/ month net</small></div>
+          <p style="font-size:0.86rem;color:#64748b;margin:0">Everything a Shopify / DTC ops desk needs to stop manual photo triage.</p>
+          <ul class="feature-list">
+            <li><strong>1,000 checks / month</strong> (damage photos + CSV rows)</li>
+            <li>Live Bearer API &amp; Webhooks for ReturnGO, Loop, AfterShip &amp; Gorgias</li>
+            <li>SKU Defect &amp; Fee-Avoidance Audit Reports</li>
+            <li>Attested EU-TEE <code>reax-1.5</code> · Zero Photo Retention</li>
+            <li>GDPR Art. 28 AVV/DPA included · Cancel anytime via Stripe Portal</li>
+          </ul>
+        </div>
+        <form method="post" action="/api/checkout" style="margin:0">
+          <input type="hidden" name="plan" value="starter_49">
+          <button type="submit" class="btn btn-primary btn-lg btn-block">Start Starter — €49/mo →</button>
+        </form>
+      </div>
+
+      <div class="price-card">
+        <div>
+          <span class="pill pill-slate">High-Volume &amp; 3PLs</span>
+          <h3 style="margin:10px 0 0">3PL / Scale</h3>
+          <div class="price-tag">€129 <small>/ month net</small></div>
+          <p style="font-size:0.86rem;color:#64748b;margin:0">Built for multi-store DTC groups and European 3PL fulfillment warehouses.</p>
+          <ul class="feature-list">
+            <li><strong>5,000 checks / month</strong> across stores &amp; warehouses</li>
+            <li>Priority webhook throughput + multi-SKU batch CSV API</li>
+            <li>Perceptual duplicate-photo hash output for cross-claim audits</li>
+            <li>Attested EU-TEE <code>reax-1.5</code> · Zero Photo Retention</li>
+            <li>GDPR Art. 28 AVV/DPA + B2B VAT invoicing included</li>
+          </ul>
+        </div>
+        <form method="post" action="/api/checkout" style="margin:0">
+          <input type="hidden" name="plan" value="scale_129">
+          <button type="submit" class="btn btn-dark btn-lg btn-block">Start 3PL / Scale — €129/mo →</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">Frequently Asked Questions</span>
+      <h2>Privacy, Accuracy &amp; Portal Compatibility</h2>
+    </div>
+    <div class="faq-list">
+      <details class="faq-item" open>
+        <summary>Does ReturnGuard ever auto-reject a customer return?</summary>
+        <p>No. Under EU consumer protection and responsible AI design, ReturnGuard acts strictly as an intake pre-screening gate. It can auto-approve clear low-value damage claims (below your configurable euro ceiling) or request a clearer photo when an image is blurry/dark, while every inconsistent, high-value, or ambiguous claim goes to a human CX agent.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What happens to customer photos that accidentally contain faces or shipping labels?</summary>
+        <p>All EXIF metadata (including GPS coordinates and device identifiers) is stripped in memory before inference. Images are sent only to attested European Trusted Execution Environments (<code>reax-1.5</code> EU-TEE) and discarded immediately from RAM once the JSON decision returns — zero images or CSV rows are saved to disk or used for model training.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Can I use ReturnGuard alongside ReturnGO, Loop Returns, AfterShip, or Gorgias?</summary>
+        <p>Yes. After Stripe Checkout you receive a live Bearer API token and two HTTPS webhook endpoints (<code>/api/v1/webhook/return-photo</code> and <code>/api/v1/webhook/return-csv</code>) that plug directly into Shopify Flow, Gorgias HTTP integrations, Make/Zapier, or custom ReturnGO/Loop webhooks.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How is ReturnGuard billed and can I cancel anytime?</summary>
+        <p>Subscriptions are billed monthly via Stripe (€49/mo net Starter or €129/mo net 3PL/Scale, with automatic EU VAT / B2B reverse charge calculation). You can download invoices or cancel in one click anytime via the Stripe Customer Portal.</p>
+      </details>
+    </div>
+  </div>
+</section>
+{% endblock %}

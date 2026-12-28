@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can ReturnGuard work as an add-on for ReturnGO, Loop Returns, or AfterShip?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. ReturnGuard integrates via webhook or CSV export with ReturnGO, Loop Returns, AfterShip Returns, and Gorgias without requiring a portal migration or an upgrade to $297-$340/mo enterprise tiers."
+      }
+    }
+  ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<section class="prose-hero">
+  <div class="container">
+    <div class="breadcrumb"><a href="/">ReturnGuard</a> / ReturnGO &amp; Loop Returns Add-On</div>
+    <span class="eyebrow">€49/mo Flat Add-On vs. $297–$340/mo Upgrades</span>
+    <h1>The Lightweight Photo &amp; Reason Audit Add-On for ReturnGO, Loop, AfterShip &amp; Gorgias</h1>
+    <p>
+      Already running ReturnGO, Loop Returns, or AfterShip on Shopify? You do not need a $297/mo ReturnGO Pro, $340/mo Loop Advanced, or $800/mo Claimlane plan just to verify customer damage photos and audit return-reason mismatches.
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <a href="/#demo" class="btn btn-primary btn-lg">Try Live Photo + CSV Demo →</a>
+      <form method="post" action="/api/checkout" style="margin:0">
+        <input type="hidden" name="plan" value="starter_49">
+        <button type="submit" class="btn btn-dark btn-lg">Activate Add-On (€49/mo)</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <h2>Side-by-Side Cost Breakdown (Primary Sources Checked Dec 2026)</h2>
+      <p>Keep your lower-cost portal tier and offload multimodal damage photo screening and SKU reason auditing to ReturnGuard via webhook.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Setup</th>
+            <th>Monthly Cost</th>
+            <th>Annual Cost</th>
+            <th>What You Get</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="background:#ecfdf5">
+            <td><strong>ReturnGuard Starter Add-On</strong></td>
+            <td><strong>€49 / mo net</strong></td>
+            <td><strong>€588 / yr net</strong></td>
+            <td>1,000 Damage Photo + CSV Reason checks/mo, EU-TEE Zero Retention, Webhooks</td>
+          </tr>
+          <tr>
+            <td><strong>ReturnGuard 3PL / Scale Add-On</strong></td>
+            <td><strong>€129 / mo net</strong></td>
+            <td><strong>€1,548 / yr net</strong></td>
+            <td>5,000 checks/mo, multi-store / 3PL webhook throughput, full SKU defect reports</td>
+          </tr>
+          <tr>
+            <td>ReturnGO Pro upgrade</td>
+            <td>$297 / mo</td>
+            <td>$3,564 / yr</td>
+            <td>Pro portal tier (published pricing returngo.ai/pricing)</td>
+          </tr>
+          <tr>
+            <td>Loop Returns Advanced</td>
+            <td>$340 / mo</td>
+            <td>$4,080 / yr</td>
+            <td>Advanced portal tier (published pricing loopreturns.com/pricing)</td>
+          </tr>
+          <tr>
+            <td>Claimlane Core</td>
+            <td>$800 / mo</td>
+            <td>$9,600 / yr</td>
+            <td>Enterprise claims suite (published pricing claimlane.com/pricing)</td>
+          </tr>
+          <tr>
+            <td>Gorgias AI per-ticket automation</td>
+            <td>~$1.00 / resolution</td>
+            <td>~$12,000 / yr at 1k/mo</td>
+            <td>Per-resolution AI pricing (published pricing gorgias.com/pricing)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>Ready-to-Wire Portal &amp; Helpdesk Workflows</h2>
+    </div>
+    <div class="cards-3">
+      <div class="card">
+        <h3>ReturnGO &amp; Loop Webhooks</h3>
+        <p>Trigger on RMA creation with photo attachment → call <code>POST /api/v1/webhook/return-photo</code> → tag RMA <code>rg:auto-approve</code>, <code>rg:reshoot</code>, or <code>rg:human-review</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Gorgias &amp; Zendesk Routing</h3>
+        <p>Run ReturnGuard as an HTTP integration before a ticket hits Tier-1 CX. Save ~$1/ticket AI fees and route only verified mismatches or high-value claims to agents.</p>
+      </div>
+      <div class="card">
+        <h3>AfterShip &amp; Shopify CSV Exports</h3>
+        <p>Drop your weekly AfterShip or Shopify returns export into the CSV Auditor to catch hidden factory defects and serial fee-avoidance SKUs in under 5 seconds.</p>
+      </div>
+    </div>
+    <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap">
+      <a href="/return-fraud-check-calculator" class="btn btn-primary">Estimate Your Annual Savings →</a>
+      <a href="/shopify-return-damage-photo-verification" class="btn btn-outline">How EU-TEE Photo Screening Works →</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "ReturnGuard Return Fraud & Damage Photo ROI Calculator",
+  "applicationCategory": "BusinessApplication",
+  "url": "{{ base_url }}/return-fraud-check-calculator",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<section class="prose-hero">
+  <div class="container">
+    <div class="breadcrumb"><a href="/">ReturnGuard</a> / Return Fraud &amp; Damage Photo ROI Calculator</div>
+    <span class="eyebrow">Free Interactive DTC Tool · Instant ROI Estimate</span>
+    <h1>Return Fraud &amp; Damage Photo Verification ROI Calculator</h1>
+    <p>
+      Estimate how many CX review hours, shipping-fee mismatches, and portal upgrade costs your DTC brand or 3PL saves by pre-screening damage photos and return reasons with ReturnGuard (€49/mo Starter or €129/mo 3PL Scale). Default return rate uses the NRF 2025 online average (19.3%).
+    </p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="demo-grid">
+      <div class="card">
+        <h2 style="margin:0 0 16px;font-size:1.2rem">Your Monthly Store Volume</h2>
+        <form id="roi-calculator-form">
+          <div class="form-row">
+            <div class="field">
+              <label for="calc-orders">Monthly Orders</label>
+              <input type="number" id="calc-orders" value="2500" min="100" step="100">
+            </div>
+            <div class="field">
+              <label for="calc-ret-rate">Online Return Rate (%)</label>
+              <input type="number" id="calc-ret-rate" value="19.3" min="1" max="80" step="0.1">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="calc-aov">Average Order Value (€)</label>
+              <input type="number" id="calc-aov" value="85" min="10" step="5">
+            </div>
+            <div class="field">
+              <label for="calc-photo-share">Returns Requiring Photo Check (%)</label>
+              <input type="number" id="calc-photo-share" value="25" min="5" max="100" step="1">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="calc-mins">Manual Review Minutes / Photo</label>
+              <input type="number" id="calc-mins" value="4" min="0.5" max="30" step="0.5">
+            </div>
+            <div class="field">
+              <label for="calc-wage">Loaded CX Agent Cost (€ / hr)</label>
+              <input type="number" id="calc-wage" value="28" min="10" max="120" step="1">
+            </div>
+          </div>
+          <div class="field">
+            <label for="calc-mismatch">Estimated Reason-Mismatch / Fee-Avoidance Share (%)</label>
+            <input type="number" id="calc-mismatch" value="10" min="1" max="50" step="1">
+          </div>
+        </form>
+        <p style="font-size:0.78rem;color:#64748b;margin-top:10px">
+          Conservative model: assumes 65% triage time reduction on pre-screened photo claims plus partial recovery of €6.90 return-shipping fee avoidance and preventable SKU defect leakage. Figures are planning estimates, not guaranteed savings.
+        </p>
+      </div>
+
+      <div class="result-pane">
+        <span class="pill pill-emerald" style="margin-bottom:10px">Estimated Annual Impact</span>
+        <div class="kpi-strip" style="grid-template-columns:1fr 1fr">
+          <div class="kpi-card">
+            <div class="kpi-label">Est. Net Annual Benefit</div>
+            <div class="kpi-val emerald" id="out-net-annual">€8,400 / yr</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Portal Upgrade Saved vs $297/mo</div>
+            <div class="kpi-val" id="out-portal-savings">€2,690 / yr</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Monthly Returns / Photos</div>
+            <div class="kpi-val" style="font-size:1.1rem"><span id="out-monthly-returns">483</span> / <span id="out-monthly-photos">121</span></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">CX Hours Saved / Mo</div>
+            <div class="kpi-val amber" id="out-hours-saved">5.2 h / mo</div>
+          </div>
+        </div>
+
+        <div class="rule-grid">
+          <div class="rule-chip"><strong>CX Labor Saved</strong><span id="out-labor-saved">€146 / mo</span></div>
+          <div class="rule-chip"><strong>Mismatch / Defect Leakage</strong><span id="out-leakage-saved">€660 / mo</span></div>
+          <div class="rule-chip"><strong>Recommended Plan</strong><span id="out-recommended-plan">Starter (€49/mo)</span></div>
+          <div class="rule-chip"><strong>EU-TEE Compliance</strong><span>Zero photo retention + AVV</span></div>
+        </div>
+
+        <div class="upgrade-inline" style="margin-top:16px">
+          <div>
+            <strong>Lock in flat monthly pricing today</strong>
+            <p>Test 3 real photos &amp; 100 CSV rows free or activate webhooks immediately.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a href="/#demo" class="btn btn-outline btn-sm">Try Free Demo</a>
+            <form method="post" action="/api/checkout" style="margin:0">
+              <input type="hidden" id="calc-checkout-plan" name="plan" value="starter_49">
+              <button type="submit" class="btn btn-primary btn-sm">Start Recommended Plan →</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How does Shopify return damage photo verification work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "When a shopper submits a damaged-item photo in Shopify, ReturnGO, Loop, or Gorgias, ReturnGuard strips EXIF metadata in RAM, checks image sharpness and perceptual duplicate hashes, and calls reax-1.5 EU-TEE with 3 typed questions to return calibrated routing probabilities."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is automated damage photo screening GDPR and EU AI Act compliant?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Processing runs strictly inside attested European TEEs with zero photo retention and an included GDPR Art. 28 DPA. Final consumer claim denials always remain with a human reviewer."
+      }
+    }
+  ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<section class="prose-hero">
+  <div class="container">
+    <div class="breadcrumb"><a href="/">ReturnGuard</a> / Shopify Return Damage Photo Verification</div>
+    <span class="eyebrow">Multimodal EU-TEE Photo Gate · Shopify &amp; 3PLs</span>
+    <h1>Shopify Return Damage Photo Verification Without Manual Ticket Backlogs</h1>
+    <p>
+      Shoppers upload blurry parcel photos, pristine items claimed as broken, or genuine cracked goods that deserve an instant replacement. ReturnGuard screens every damage photo in a single attested European TEE call — for €49/mo flat instead of $297–$800/mo enterprise portals.
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <a href="/#demo" class="btn btn-primary btn-lg">Test a Damage Photo Free →</a>
+      <form method="post" action="/api/checkout" style="margin:0">
+        <input type="hidden" name="plan" value="starter_49">
+        <button type="submit" class="btn btn-dark btn-lg">Start Starter (€49/mo)</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <h2>What One Multimodal EU-TEE Call Checks</h2>
+      <p>Instead of paying expensive vision chat models (~$0.25–$0.35 per 1,000 images on US clouds) or spending 3–5 minutes of human CX time per claim, ReturnGuard combines deterministic image rules with <code>reax-1.5</code> EU-TEE (&lt;$0.10 per 1,000 images underlying economics).</p>
+    </div>
+    <div class="cards-3">
+      <div class="card">
+        <h3>1. Visual Damage Consistency</h3>
+        <p>Compares the uploaded photo directly against your SKU description, claimed return reason, and customer note — returning a calibrated <code>0–100%</code> consistency probability.</p>
+      </div>
+      <div class="card">
+        <h3>2. Photo Clarity &amp; Framing Gate</h3>
+        <p>Detects motion blur, dark underexposed shots, and closed shipping boxes before an agent ever opens the ticket — triggering an instant polite reshoot prompt.</p>
+      </div>
+      <div class="card">
+        <h3>3. Safe 3-Way Intake Routing</h3>
+        <p>Outputs <code>auto_approve_low_value</code>, <code>request_clearer_photo</code>, or <code>human_review</code>. High-value items (&gt; €80) and mismatches always route to a human CX agent.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>Built for European Shopify Brands &amp; 3PL Warehouses</h2>
+      <p>Customer return photos routinely include kitchen backgrounds, faces, or full shipping labels with home addresses. Sending those photos to US chat APIs creates avoidable GDPR exposure.</p>
+    </div>
+    <div class="cards-2">
+      <div class="card">
+        <h3>Attested EU-TEE Processing (<code>reax-1.5</code>)</h3>
+        <p>Every image call runs exclusively on European confidential-computing nodes (AMD SEV-SNP + NVIDIA CC) with zero non-TEE fallback. If no attested EU node is free, the API returns an uncharged retryable 503.</p>
+      </div>
+      <div class="card">
+        <h3>Zero Image Storage + EXIF Stripping</h3>
+        <p>ReturnGuard strips EXIF/GPS headers in memory, computes a non-reversible 64-bit perceptual dHash for duplicate-photo checks, and discards the image buffer immediately after inference.</p>
+      </div>
+    </div>
+    <div style="margin-top:26px;display:flex;gap:12px;flex-wrap:wrap">
+      <a href="/returngo-loop-addon" class="btn btn-outline">Compare ReturnGO &amp; Loop Add-On →</a>
+      <a href="/ecommerce-return-reason-audit" class="btn btn-outline">Audit Return-Reason CSVs →</a>
+      <a href="/return-fraud-check-calculator" class="btn btn-outline">Calculate Your Return ROI →</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

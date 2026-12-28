@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="prose-hero">
+  <div class="container">
+    <div class="breadcrumb"><a href="/">ReturnGuard</a> / Privacy Policy &amp; Zero Retention</div>
+    <h1>Privacy Policy &amp; GDPR Art. 28 Data Processing (Datenschutzerklärung &amp; AVV)</h1>
+    <p>Effective date: 28 December 2026 · Controller: productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG, Passau, Germany.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="card" style="max-width:820px;display:grid;gap:18px">
+      <div>
+        <h2>1. Zero-Retention Processing of Customer Damage Photos &amp; Returns CSVs</h2>
+        <p>ReturnGuard is engineered to minimize personal data exposure (Art. 5(1)(c) &amp; Art. 25 GDPR). Uploaded damage photos and returns CSV rows are decoded strictly in volatile server RAM, EXIF/GPS headers are stripped prior to inference, and buffers are discarded immediately once the JSON response is returned. Zero uploaded images, customer names, order comments, or CSV rows are written to disk, logged, or used for model training.</p>
+      </div>
+      <div>
+        <h2>2. Attested EU-TEE Inference (<code>reax-1.5</code>)</h2>
+        <p>Multimodal damage photo screening and return-reason text classification run exclusively on attested European Trusted Execution Environment (EU-TEE) nodes operated within the European Union via Decision Models (<code>api.decisionmodels.io</code>, <code>S1-Region: eu</code>, model <code>reax-1.5</code>). There is no fallback to non-TEE hardware or non-EU endpoints.</p>
+      </div>
+      <div>
+        <h2>3. Billing &amp; Sub-Processors</h2>
+        <p>Paid subscriptions are processed by <strong>Stripe Payments Europe, Limited</strong> (Dublin, Ireland) for checkout, VAT/reverse-charge calculation, invoicing, and subscription management. Application hosting runs on European infrastructure (Hetzner Online GmbH, Germany/Finland). A GDPR Art. 28 Data Processing Agreement (AVV/DPA) is automatically incorporated for B2B subscribers via <a href="/terms">/terms</a>; signed PDF copies are available on request at <a href="mailto:info@productivity-boost.com">info@productivity-boost.com</a>.</p>
+      </div>
+      <div>
+        <h2>4. Minimal Aggregate Funnel Counters &amp; Rate Limiting</h2>
+        <p>To prevent abuse of the free live demo, ReturnGuard keeps short-lived (24-hour) in-memory rate-limit counters. Daily aggregate usage counts (page views, demo runs, checkout starts) store zero IP addresses, zero cookies, and zero personal identifiers. Standard web-server security logs with IP addresses rotate within 14 days.</p>
+      </div>
+      <div>
+        <h2>5. Data Subject Rights (GDPR Arts. 15–22)</h2>
+        <p>You have the right to access, rectify, erase, restrict, or port personal data held for billing or support, and to lodge a complaint with the competent supervisory authority (Bayerisches Landesamt für Datenschutzaufsicht, Ansbach, Germany). Contact: <a href="mailto:info@productivity-boost.com">info@productivity-boost.com</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

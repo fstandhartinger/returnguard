@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What does an e-commerce return-reason audit uncover?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ReturnGuard cross-checks every customer's free-text return comment against their selected dropdown return reason to expose two hidden profit leaks: (1) real SKU quality or sizing-chart defects disguised under 'Changed mind', and (2) fee-avoidance mismatches where shoppers select 'Defective' to get a free return label while writing they disliked the color."
+      }
+    }
+  ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<section class="prose-hero">
+  <div class="container">
+    <div class="breadcrumb"><a href="/">ReturnGuard</a> / E-Commerce Return-Reason &amp; SKU Audit</div>
+    <span class="eyebrow">Free 100-Row CSV Audit · Shopify, ReturnGO, Loop &amp; AfterShip</span>
+    <h1>Find Hidden SKU Quality Defects &amp; Return-Reason Mismatches in Your Returns CSV</h1>
+    <p>
+      Dropdown return reasons lie in both directions. Customers click <em>"Changed mind"</em> when a seam actually tore — hiding a bad supplier batch — or click <em>"Defective"</em> to dodge your €6.90 return shipping fee while writing <em>"didn't match my coat"</em>. ReturnGuard reads every free-text comment and maps the truth by SKU.
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <a href="/#csv-demo" class="btn btn-primary btn-lg">Audit Your Returns CSV Free →</a>
+      <form method="post" action="/api/checkout" style="margin:0">
+        <input type="hidden" name="plan" value="starter_49">
+        <button type="submit" class="btn btn-dark btn-lg">Automate Weekly Audits (€49/mo)</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <h2>Two Profit Leaks Standard Return Dashboards Miss</h2>
+    </div>
+    <div class="cards-2">
+      <div class="card">
+        <span class="pill pill-rose" style="margin-bottom:10px">Leak 1 · Silent SKU &amp; Listing Defects</span>
+        <h3>"Changed mind" Comments Describing Broken Seams &amp; Bad Size Charts</h3>
+        <p>When 30% of returns on a linen shirt are tagged "Changed mind" or "Size too small", merchandising ignores it — until ReturnGuard flags that the free-text comments repeatedly mention split underarm seams and chest measurements off by 4 cm. Fixing one PDP size chart or supplier batch cuts future returns permanently.</p>
+      </div>
+      <div class="card">
+        <span class="pill pill-amber" style="margin-bottom:10px">Leak 2 · Fee-Avoidance Reason Mismatches</span>
+        <h3>"Defective" Dropdowns Used to Waive Return Shipping Fees</h3>
+        <p>When return portals waive return shipping fees for "Defective" or "Wrong item", shoppers routinely select those codes for preference returns, bracketing, or wardrobing. ReturnGuard flags exact SKUs with elevated mismatch rates so you enable Damage Photo Gate only where it pays off.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <h2>Zero-Setup CSV Column Auto-Detection</h2>
+      <p>Export directly from Shopify Admin, ReturnGO, Loop Returns, or AfterShip — no manual reformatting required.</p>
+    </div>
+    <div class="card">
+      <p style="margin-bottom:10px"><strong>Supported columns (auto-mapped):</strong> <code>order_id</code> / <code>RMA</code>, <code>sku</code> / <code>Variant SKU</code>, <code>product_title</code>, <code>return_reason</code>, <code>customer_comment</code> / <code>Notes</code>, and <code>item_value_eur</code> / <code>Price</code>.</p>
+      <p style="margin-bottom:16px">Every row is evaluated in memory on European <code>reax-1.5</code> EU-TEE with 3 calibrated outputs (<code>reason_matches_comment</code>, <code>hidden_sku_defect</code>, and <code>audit_category</code>) and exported back as a clean audited CSV plus SKU Heatmap.</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <a href="/#csv-demo" class="btn btn-primary">Run 1-Click Sample CSV Audit →</a>
+        <a href="/return-fraud-check-calculator" class="btn btn-outline">Calculate Return ROI →</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
