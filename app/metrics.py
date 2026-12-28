@@ -29,48 +29,56 @@ class MetricsAndRateLimiter:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path, timeout=10.0)
-        conn.execute("PRAGMA journal_mode=WAL")
+        conn = sqlite3.connect(self._db_path, timeout=15.0)
+        conn.execute("PRAGMA busy_timeout=15000")
         return conn
 
     def _init_db(self) -> None:
         with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS funnel_daily (
-                        day TEXT NOT NULL,
-                        event TEXT NOT NULL,
-                        route TEXT NOT NULL,
-                        count INTEGER NOT NULL DEFAULT 0,
-                        PRIMARY KEY (day, event, route)
+            for attempt in range(5):
+                conn = self._connect()
+                try:
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS funnel_daily (
+                            day TEXT NOT NULL,
+                            event TEXT NOT NULL,
+                            route TEXT NOT NULL,
+                            count INTEGER NOT NULL DEFAULT 0,
+                            PRIMARY KEY (day, event, route)
+                        )
+                        """
                     )
-                    """
-                )
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS subscription_usage (
-                        subscription_id TEXT NOT NULL,
-                        month TEXT NOT NULL,
-                        checks_used INTEGER NOT NULL DEFAULT 0,
-                        PRIMARY KEY (subscription_id, month)
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS subscription_usage (
+                            subscription_id TEXT NOT NULL,
+                            month TEXT NOT NULL,
+                            checks_used INTEGER NOT NULL DEFAULT 0,
+                            PRIMARY KEY (subscription_id, month)
+                        )
+                        """
                     )
-                    """
-                )
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS rate_limits (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        bucket_key TEXT NOT NULL,
-                        ts REAL NOT NULL
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS rate_limits (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            bucket_key TEXT NOT NULL,
+                            ts REAL NOT NULL
+                        )
+                        """
                     )
-                    """
-                )
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_rl_key_ts ON rate_limits (bucket_key, ts)")
-                conn.commit()
-            finally:
-                conn.close()
+                    conn.execute("CREATE INDEX IF NOT EXISTS idx_rl_key_ts ON rate_limits (bucket_key, ts)")
+                    conn.execute("DELETE FROM rate_limits WHERE ts < ?", (time.time() - 86400,))
+                    conn.commit()
+                    break
+                except sqlite3.OperationalError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.15 * (attempt + 1))
+                finally:
+                    conn.close()
 
     def has_valid_test_secret(self, request: Request) -> bool:
         if not self._test_secret:
@@ -141,7 +149,7 @@ class MetricsAndRateLimiter:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE")
-                conn.execute("DELETE FROM rate_limits WHERE bucket_key = ? AND ts < ?", (key, cutoff))
+                conn.execute("DELETE FROM rate_limits WHERE ts < ?", (cutoff,))
                 rows = conn.execute(
                     "SELECT ts FROM rate_limits WHERE bucket_key = ? ORDER BY ts ASC",
                     (key,),

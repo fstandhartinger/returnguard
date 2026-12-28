@@ -9,4 +9,4 @@ Lightweight SSR web application & webhook API for Shopify brands and 3PL warehou
 - Legacy redirect (301): `https://returnguard.app.mintapis.com`
 
 ## Webhook Integration Guide
-See [docs/WEBHOOK-RECIPES.md](docs/WEBHOOK-RECIPES.md) for tested JSON `photo_url` recipes (Shopify Flow, Gorgias HTTP Integrations) and CSV batch automation.
+See [docs/WEBHOOK-RECIPES.md](docs/WEBHOOK-RECIPES.md) for JSON `photo_url` recipes (Shopify Flow, Gorgias HTTP Integrations) and CSV batch automation.
