@@ -81,3 +81,29 @@ def test_pages_stay_up_without_the_database():
     assert m.remaining_for(_req(), "photo_demo", 3) == 3
     with pytest.raises(Exception):
         m.consume_subscription_quota("sub_a", 10, 1)
+
+
+def test_customer_token_and_count_survive_a_new_container(make, monkeypatch):
+    """One paid check, then a fresh store and an empty cache as after a redeploy: same token, same count."""
+    from unittest.mock import AsyncMock
+    from fastapi.testclient import TestClient
+    from app import billing, main
+
+    sub = {"metadata": {"app": "damagegate", "app_plan": "starter_49"}, "status": "active", "customer": "cus_test"}
+    monkeypatch.setattr(main, "settings", main.settings.__class__(app_secret="test-secret", stripe_secret_key="sk_unused"))
+    monkeypatch.setattr(billing.stripe.Subscription, "retrieve", lambda _id: sub)
+    monkeypatch.setattr(main, "analyze_damage_photo", AsyncMock(side_effect=lambda **_: {"recommendation": "human_review"}))
+    monkeypatch.setattr(main, "fetch_photo_from_url", AsyncMock(return_value=b"x"))
+    hdr = {"Authorization": "Bearer " + billing.derive_api_token(main.settings, "sub_redeploy")}
+    client = TestClient(main.app)
+
+    billing._SUB_CACHE.clear()
+    monkeypatch.setattr(main, "metrics", make())
+    r = client.post("/api/v1/webhook/return-photo", headers=hdr, json={"photo_url": "https://cdn.example.com/m.jpg", "item_value_eur": 15.0})
+    assert r.status_code == 200 and r.json()["quota"]["used"] == 1
+
+    billing._SUB_CACHE.clear()
+    monkeypatch.setattr(main, "metrics", make())
+    r = client.get("/api/v1/usage", headers=hdr)
+    assert r.status_code == 200 and r.json()["quota"]["used"] == 1
+    billing._SUB_CACHE.clear()
