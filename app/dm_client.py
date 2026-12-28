@@ -4,14 +4,20 @@ import asyncio
 import base64
 import csv
 import io
+import ipaddress
 import math
+import re
+import socket
 import time
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 
 from app.config import Settings
+
+Image.MAX_IMAGE_PIXELS = 40_000_000  # Guard against decompression bombs
 
 
 class LiveAPIError(Exception):
@@ -21,6 +27,90 @@ class LiveAPIError(Exception):
         self.status_code = status_code
         self.code = code
         self.retryable = retryable
+
+
+def _validate_public_https_url(url: str) -> str:
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise LiveAPIError("photo_url must be a valid public HTTPS URL.", status_code=400, code="invalid_photo_url", retryable=False)
+    host = parsed.hostname.lower()
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+        raise LiveAPIError("photo_url host is not allowed.", status_code=400, code="blocked_photo_url", retryable=False)
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise LiveAPIError("Could not resolve photo_url hostname.", status_code=400, code="invalid_photo_url", retryable=False) from exc
+    if not infos:
+        raise LiveAPIError("Could not resolve photo_url hostname.", status_code=400, code="invalid_photo_url", retryable=False)
+    for info in infos:
+        ip_str = info[4][0]
+        ip_obj = ipaddress.ip_address(ip_str)
+        if not ip_obj.is_global or ip_obj.is_multicast or ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+            raise LiveAPIError("photo_url resolves to a non-public IP address.", status_code=400, code="blocked_photo_url", retryable=False)
+    return parsed.geturl()
+
+
+async def fetch_photo_from_url(photo_url: str, max_bytes: int = 6 * 1024 * 1024) -> bytes:
+    """SSRF-protected bounded HTTPS image fetch (max 2 verified redirects, public IPs only)."""
+    current_url = _validate_public_https_url(photo_url)
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+        for _ in range(3):
+            try:
+                async with client.stream("GET", current_url, headers={"User-Agent": "DamageGatePhotoFetcher/1.0"}) as resp:
+                    if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
+                        next_url = urljoin(current_url, resp.headers["location"])
+                        current_url = _validate_public_https_url(next_url)
+                        continue
+                    if resp.status_code != 200:
+                        raise LiveAPIError(f"Could not download photo_url (HTTP {resp.status_code}).", status_code=400, code="photo_fetch_failed", retryable=False)
+                    chunks = bytearray()
+                    async for chunk in resp.aiter_bytes(65536):
+                        chunks.extend(chunk)
+                        if len(chunks) > max_bytes:
+                            raise LiveAPIError("Image at photo_url exceeds 6 MiB limit.", status_code=413, code="payload_too_large", retryable=False)
+                    return bytes(chunks)
+            except LiveAPIError:
+                raise
+            except httpx.HTTPError as exc:
+                raise LiveAPIError("Network error while downloading photo_url.", status_code=400, code="photo_fetch_failed", retryable=False) from exc
+    raise LiveAPIError("Too many redirects fetching photo_url.", status_code=400, code="photo_fetch_failed", retryable=False)
+
+
+def parse_optional_eur_value(raw: Any) -> float | None:
+    """Returns a finite positive EUR float, or None if missing/empty/NaN/inf/invalid."""
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        if isinstance(raw, bool):
+            return None
+        val = float(raw)
+        if not math.isfinite(val) or val <= 0:
+            return None
+        return round(val, 2)
+    s = str(raw).strip()
+    if not s:
+        return None
+    s = re.sub(r"[€$£\s]|EUR|USD", "", s, flags=re.I)
+    if not s:
+        return None
+    # Handle 1,299.00 vs 1.299,00 vs 79,50 vs 79.50 cleanly
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        if re.fullmatch(r"\d{1,3}(,\d{3})+", s):
+            s = s.replace(",", "")
+        else:
+            s = s.replace(",", ".")
+    try:
+        val = float(s)
+    except ValueError:
+        return None
+    if not math.isfinite(val) or val <= 0:
+        return None
+    return round(val, 2)
 
 
 def _compute_dhash(img: Image.Image, hash_size: int = 8) -> str:
@@ -37,7 +127,7 @@ def _compute_dhash(img: Image.Image, hash_size: int = 8) -> str:
     return f"{value:016x}"
 
 
-def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float, high_value_threshold: float) -> tuple[str, dict[str, Any]]:
+def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float | None, high_value_threshold: float) -> tuple[str, dict[str, Any]]:
     if not image_bytes:
         raise LiveAPIError("No image file provided.", status_code=400, code="invalid_image", retryable=False)
     if len(image_bytes) > 6 * 1024 * 1024:
@@ -52,10 +142,16 @@ def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float, high_val
             img = ImageOps.exif_transpose(raw_img).convert("RGB")
             orig_w, orig_h = img.size
             exif_present = bool(raw_img.getexif())
-    except UnidentifiedImageError as exc:
-        raise LiveAPIError("Could not decode image file. Upload a valid JPEG, PNG, or WebP photo.", status_code=400, code="invalid_image", retryable=False) from exc
+    except LiveAPIError:
+        raise
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise LiveAPIError(
+            "Could not decode image file (corrupt, truncated, or unsupported). Upload a valid JPEG, PNG, or WebP photo.",
+            status_code=400,
+            code="invalid_image",
+            retryable=False,
+        ) from exc
 
-    # Deterministic visual quality measurements in RAM (zero disk writes)
     dhash = _compute_dhash(img)
     analysis_thumb = img.copy()
     analysis_thumb.thumbnail((360, 360), Image.Resampling.LANCZOS)
@@ -65,7 +161,6 @@ def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float, high_val
     edge_stat = ImageStat.Stat(edges)
     sharpness_score = round(edge_stat.mean[0] + edge_stat.stddev[0] * 0.5, 1)
 
-    # Resize cleanly under reax-1.5 2,000,000 px & 4 MiB decoded bounds, stripping all EXIF
     max_side = 1024
     send_img = img.copy()
     if max(send_img.size) > max_side:
@@ -75,7 +170,6 @@ def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float, high_val
     clean_jpeg = buf.getvalue()
     data_url = "data:image/jpeg;base64," + base64.b64encode(clean_jpeg).decode("ascii")
 
-    # Explicitly discard PIL buffers
     img.close()
     analysis_thumb.close()
     send_img.close()
@@ -83,7 +177,8 @@ def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float, high_val
     resolution_ok = min(orig_w, orig_h) >= 320
     exposure_ok = 38.0 <= brightness_mean <= 238.0
     sharpness_ok = sharpness_score >= 14.0
-    high_value_guard = item_value_eur > high_value_threshold
+    value_unknown_guard = item_value_eur is None
+    high_value_guard = (item_value_eur is not None) and (item_value_eur > high_value_threshold)
 
     rules = {
         "original_width": orig_w,
@@ -96,6 +191,8 @@ def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float, high_val
         "exif_stripped": True,
         "exif_was_present": exif_present,
         "perceptual_dhash": dhash,
+        "item_value_eur": item_value_eur,
+        "value_unknown_guard_triggered": value_unknown_guard,
         "high_value_guard_triggered": high_value_guard,
         "high_value_threshold_eur": high_value_threshold,
         "encoded_bytes": len(clean_jpeg),
@@ -217,9 +314,14 @@ async def analyze_damage_photo(
     sku_title: str,
     claimed_reason: str,
     customer_note: str,
-    item_value_eur: float,
+    item_value_eur: float | None,
+    auto_approve_max_eur: float | None = None,
 ) -> dict[str, Any]:
-    data_url, rules = _prepare_image_and_rules(image_bytes, item_value_eur, settings.high_value_human_review_eur)
+    threshold = settings.high_value_human_review_eur
+    if auto_approve_max_eur is not None and math.isfinite(auto_approve_max_eur) and 0.0 <= auto_approve_max_eur <= 500.0:
+        threshold = round(float(auto_approve_max_eur), 2)
+
+    data_url, rules = _prepare_image_and_rules(image_bytes, item_value_eur, threshold)
 
     payload = {
         "model": settings.dm_model,
@@ -229,7 +331,7 @@ async def analyze_damage_photo(
             "sku_description": sku_title.strip()[:300] or "E-commerce product",
             "claimed_return_reason": claimed_reason.strip()[:200] or "Arrived damaged",
             "customer_comment": customer_note.strip()[:800],
-            "item_value_eur": round(max(0.0, float(item_value_eur)), 2),
+            "item_value_eur": item_value_eur if item_value_eur is not None else "unknown",
             "deterministic_precheck": {
                 "resolution_px": f"{rules['original_width']}x{rules['original_height']}",
                 "sharpness_score": rules["sharpness_score"],
@@ -268,7 +370,6 @@ async def analyze_damage_photo(
     }
 
     data, meta_headers, elapsed_ms = await _post_dm(settings, "/v1/multimodal", payload)
-    # Explicitly drop base64 image reference immediately after response
     del payload
     del data_url
 
@@ -277,7 +378,6 @@ async def analyze_damage_photo(
     p_usable = round(_extract_noul_prob(answers.get("photo_usable")), 4)
     raw_action, action_conf, action_probs = _extract_choice(answers.get("routing_action"), "human_review")
 
-    # Apply deterministic safety guardrails (Human-in-the-Loop + Value Gate)
     final_action = raw_action
     guardrail_notes: list[str] = []
 
@@ -287,16 +387,19 @@ async def analyze_damage_photo(
     elif p_damage < 0.50:
         final_action = "human_review"
         guardrail_notes.append("Claimed damage is not confirmed visually — routed to human CX review (never auto-rejected).")
+    elif rules["value_unknown_guard_triggered"] and final_action == "auto_approve_low_value":
+        final_action = "human_review"
+        guardrail_notes.append("Item value missing or non-finite — unknown-value claims always route to human sign-off.")
     elif rules["high_value_guard_triggered"] and final_action == "auto_approve_low_value":
         final_action = "human_review"
-        guardrail_notes.append(f"Value gate triggered (€{item_value_eur:.2f} > €{settings.high_value_human_review_eur:.0f}) — high-value approvals require human sign-off.")
+        guardrail_notes.append(f"Value gate triggered (€{item_value_eur:.2f} > €{threshold:.0f}) — high-value approvals require human sign-off.")
     elif final_action == "auto_approve_low_value" and (p_damage < 0.72 or p_usable < 0.65):
         final_action = "human_review"
         guardrail_notes.append("Confidence below auto-approve threshold — safely routed to human review.")
 
     if not guardrail_notes:
         if final_action == "auto_approve_low_value":
-            guardrail_notes.append("Visible damage matches claim and item value is inside auto-approve threshold.")
+            guardrail_notes.append(f"Visible damage matches claim and item value (€{item_value_eur:.2f}) is within the €{threshold:.0f} auto-approve ceiling.")
         elif final_action == "request_clearer_photo":
             guardrail_notes.append("Image does not clearly show the product condition — ask customer for a clearer photo.")
         else:
@@ -306,17 +409,20 @@ async def analyze_damage_photo(
         "auto_approve_low_value": {
             "label": "Fast-Track Auto-Approve",
             "tone": "emerald",
-            "summary": "Visible damage matches the SKU claim within the low-value threshold. Safe to issue instant replacement or refund.",
+            "tag": "dg:auto-approve",
+            "summary": "Visible damage matches the SKU claim within the configured euro ceiling. Safe to issue instant replacement or refund.",
         },
         "request_clearer_photo": {
             "label": "Request Clearer Photo",
             "tone": "amber",
-            "summary": "Photo is blurry, too dark, or only shows closed packaging. Send a 1-click reshoot prompt before a human spends time on it.",
+            "tag": "dg:reshoot",
+            "summary": "Photo is blurry, too dark, or only shows closed packaging. Use the returned dg:reshoot tag to ask for a clearer photo.",
         },
         "human_review": {
             "label": "Route to Human Review",
             "tone": "rose",
-            "summary": "Photo does not confirm the claimed damage or triggers a value/confidence guardrail. Flagged for human CX review (no automatic denial).",
+            "tag": "dg:human-review",
+            "summary": "Photo does not confirm claimed damage, item value is high/unknown, or confidence is below threshold. Flagged for human CX review (no automatic denial).",
         },
     }[final_action]
 
@@ -328,6 +434,7 @@ async def analyze_damage_photo(
         "decision": {
             "final_action": final_action,
             "model_action": raw_action,
+            "recommended_tag": action_meta["tag"],
             "action_label": action_meta["label"],
             "action_tone": action_meta["tone"],
             "summary": action_meta["summary"],
@@ -351,13 +458,13 @@ async def analyze_damage_photo(
             "input_tokens": input_tokens,
             "decisions": int(usage.get("decisions") or 3),
             "est_api_cost_usd": est_cost_usd,
-            "zero_retention": True,
-            "tee_attested": True,
+            "zero_retention_policy": True,
+            "tee_tier_model": True,
         },
     }
 
 
-def parse_returns_csv(csv_text: str, max_rows: int = 100) -> list[dict[str, Any]]:
+def parse_returns_csv(csv_text: str, max_rows: int = 100, reject_over_limit: bool = False) -> tuple[list[dict[str, Any]], int, list[str]]:
     cleaned = csv_text.lstrip("\ufeff").strip()
     if not cleaned:
         raise LiveAPIError("CSV input is empty. Paste return rows or upload a CSV file.", status_code=400, code="empty_csv", retryable=False)
@@ -403,60 +510,80 @@ def parse_returns_csv(csv_text: str, max_rows: int = 100) -> list[dict[str, Any]
         )
 
     rows: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    extra_col_rows = 0
+    total_non_empty = 0
+
     for idx, raw in enumerate(reader, start=1):
-        if len(rows) >= max_rows:
-            break
+        if raw.get(None):
+            extra_col_rows += 1
         sku = (raw.get(c_sku) or "").strip() if c_sku else ""
         title = (raw.get(c_title) or "").strip() if c_title else ""
         reason = (raw.get(c_reason) or "").strip() if c_reason else ""
         comment = (raw.get(c_comment) or "").strip() if c_comment else ""
         order_id = (raw.get(c_order) or f"ROW-{idx}").strip() if c_order else f"ROW-{idx}"
-        val_raw = (raw.get(c_value) or "0").strip() if c_value else "0"
-        val_clean = val_raw.replace("€", "").replace("$", "").replace("EUR", "").replace(",", ".").strip()
-        try:
-            item_val = max(0.0, float(val_clean))
-        except ValueError:
-            item_val = 0.0
+        item_val = parse_optional_eur_value(raw.get(c_value) if c_value else None) or 0.0
 
         if not (sku or title or reason or comment):
             continue
-        rows.append({
-            "row_index": idx,
-            "order_id": order_id[:64],
-            "sku": (sku or f"SKU-ROW-{idx}")[:80],
-            "product_title": (title or sku or "Unnamed Product")[:180],
-            "return_reason": (reason or "Unspecified")[:160],
-            "customer_comment": comment[:800],
-            "item_value_eur": round(item_val, 2),
-        })
+        total_non_empty += 1
+        if len(rows) < max_rows:
+            rows.append({
+                "row_index": idx,
+                "order_id": order_id[:64],
+                "sku": (sku or f"SKU-ROW-{idx}")[:80],
+                "product_title": (title or sku or "Unnamed Product")[:180],
+                "return_reason": (reason or "Unspecified")[:160],
+                "customer_comment": comment[:800],
+                "item_value_eur": item_val,
+            })
 
     if not rows:
         raise LiveAPIError("No valid return rows found in CSV.", status_code=400, code="empty_csv", retryable=False)
-    return rows
+
+    if reject_over_limit and total_non_empty > max_rows:
+        raise LiveAPIError(
+            f"CSV contains {total_non_empty} rows, exceeding the per-request batch limit of {max_rows} rows. Split into smaller batches so zero rows are dropped.",
+            status_code=400,
+            code="batch_limit_exceeded",
+            retryable=False,
+        )
+
+    if extra_col_rows > 0:
+        warnings.append(f"{extra_col_rows} CSV row(s) contained unquoted extra columns — check quoting on comments containing commas.")
+    if total_non_empty > len(rows):
+        warnings.append(f"Free preview audited the first {len(rows)} of {total_non_empty} rows. Upgrade to Starter (€49/mo) or 3PL/Scale (€129/mo) for larger automated batches.")
+
+    return rows, total_non_empty, warnings
+
+
+def _reason_already_reports_defect(reason: str) -> bool:
+    r = (reason or "").lower()
+    return any(k in r for k in ("damag", "defect", "broken", "fault", "shatter", "cracked", "torn", "quality", "beschäd", "defekt"))
 
 
 async def audit_returns_csv(
     settings: Settings,
     csv_text: str,
     max_rows: int = 100,
-    ai_cap: int = 20,
+    reject_over_limit: bool = False,
 ) -> dict[str, Any]:
-    rows = parse_returns_csv(csv_text, max_rows=max_rows)
+    rows, total_rows_in_file, warnings = parse_returns_csv(csv_text, max_rows=max_rows, reject_over_limit=reject_over_limit)
     started = time.perf_counter()
 
-    # Select up to ai_cap rows with comments (balanced across SKUs) for live reax-1.5 EU-TEE evaluation
-    rows_to_eval = rows[:ai_cap]
-    sem = asyncio.Semaphore(4)
+    sem = asyncio.Semaphore(8)
 
     async def eval_one(row: dict[str, Any]) -> dict[str, Any]:
+        # M9: Rows without a customer free-text comment are NEVER falsely marked consistent/healthy
         if not row["customer_comment"]:
             return {
                 **row,
                 "evaluated_by_ai": False,
-                "reason_matches_comment": 1.0,
-                "hidden_sku_defect": 0.0,
-                "audit_category": "consistent_return",
-                "audit_confidence": 1.0,
+                "reason_matches_comment": None,
+                "hidden_sku_defect": None,
+                "audit_category": "not_audited",
+                "defect_kind": None,
+                "audit_confidence": None,
                 "input_tokens": 0,
                 "request_id": "",
             }
@@ -506,79 +633,129 @@ async def audit_returns_csv(
         p_defect = round(_extract_noul_prob(ans.get("hidden_sku_defect")), 4)
         cat, cat_conf, _ = _extract_choice(ans.get("audit_category"), "consistent_return")
         usage = data.get("usage") or {}
+
+        # Minor 15: Distinguish already-reported transit/quality damage vs hidden defects disguised under other reasons
+        defect_kind = None
+        if cat == "sku_quality_or_listing_defect" or p_defect >= 0.55:
+            defect_kind = "reported_damage_cluster" if _reason_already_reports_defect(row["return_reason"]) else "hidden_sku_defect"
+
         return {
             **row,
             "evaluated_by_ai": True,
             "reason_matches_comment": p_match,
             "hidden_sku_defect": p_defect,
             "audit_category": cat,
+            "defect_kind": defect_kind,
             "audit_confidence": cat_conf,
             "input_tokens": int(usage.get("input_tokens") or 0),
             "request_id": meta.get("request_id", ""),
             "execution_region": meta.get("execution_region", "eu-tee"),
         }
 
-    evaluated = await asyncio.gather(*(eval_one(r) for r in rows_to_eval))
+    evaluated = await asyncio.gather(*(eval_one(r) for r in rows))
     elapsed_ms = int((time.perf_counter() - started) * 1000)
 
-    # Aggregate SKU Heatmap
     sku_buckets: dict[str, dict[str, Any]] = {}
     total_tokens = 0
+    ai_audited_count = 0
+    not_audited_count = 0
     mismatch_count = 0
     sku_defect_count = 0
+    hidden_defect_count = 0
+    reported_damage_count = 0
     fee_avoidance_count = 0
-    fee_avoidance_value = 0.0
-    defect_value = 0.0
+    flagged_value = 0.0
     exec_region = "eu-tee"
 
     for r in evaluated:
         total_tokens += r["input_tokens"]
         if r.get("execution_region"):
             exec_region = r["execution_region"]
-        is_mismatch = r["reason_matches_comment"] < 0.50 or r["audit_category"] == "reason_mismatch_fee_avoidance"
-        is_defect = r["hidden_sku_defect"] >= 0.55 or r["audit_category"] == "sku_quality_or_listing_defect"
-        is_fee = r["audit_category"] == "reason_mismatch_fee_avoidance"
-        if is_mismatch:
-            mismatch_count += 1
-        if is_defect:
-            sku_defect_count += 1
-            defect_value += r["item_value_eur"]
-        if is_fee:
-            fee_avoidance_count += 1
-            fee_avoidance_value += r["item_value_eur"]
 
         b = sku_buckets.setdefault(r["sku"], {
             "sku": r["sku"],
             "product_title": r["product_title"],
             "rows": 0,
+            "audited_rows": 0,
+            "not_audited_rows": 0,
             "mismatch_rows": 0,
             "defect_rows": 0,
+            "hidden_defect_rows": 0,
+            "reported_damage_rows": 0,
             "fee_avoidance_rows": 0,
             "defect_prob_sum": 0.0,
             "mismatch_prob_sum": 0.0,
             "total_value_eur": 0.0,
-            "sample_comment": r["customer_comment"],
         })
         b["rows"] += 1
+        b["total_value_eur"] += r["item_value_eur"]
+
+        if not r["evaluated_by_ai"]:
+            not_audited_count += 1
+            b["not_audited_rows"] += 1
+            continue
+
+        ai_audited_count += 1
+        b["audited_rows"] += 1
+        is_mismatch = r["reason_matches_comment"] < 0.50 or r["audit_category"] == "reason_mismatch_fee_avoidance"
+        is_defect = r["hidden_sku_defect"] >= 0.55 or r["audit_category"] == "sku_quality_or_listing_defect"
+        is_fee = r["audit_category"] == "reason_mismatch_fee_avoidance"
+
         b["defect_prob_sum"] += r["hidden_sku_defect"]
         b["mismatch_prob_sum"] += (1.0 - r["reason_matches_comment"])
-        b["total_value_eur"] += r["item_value_eur"]
         if is_mismatch:
+            mismatch_count += 1
             b["mismatch_rows"] += 1
         if is_defect:
+            sku_defect_count += 1
             b["defect_rows"] += 1
+            if r["defect_kind"] == "reported_damage_cluster":
+                reported_damage_count += 1
+                b["reported_damage_rows"] += 1
+            else:
+                hidden_defect_count += 1
+                b["hidden_defect_rows"] += 1
         if is_fee:
+            fee_avoidance_count += 1
             b["fee_avoidance_rows"] += 1
+        if is_defect or is_fee:
+            flagged_value += r["item_value_eur"]
+
+    if not_audited_count > 0:
+        warnings.append(f"{not_audited_count} row(s) had no customer_comment and were marked 'not_audited' (excluded from defect/mismatch percentages).")
 
     sku_heatmap = []
     for b in sku_buckets.values():
-        n = max(1, b["rows"])
+        if b["audited_rows"] == 0:
+            sku_heatmap.append({
+                "sku": b["sku"],
+                "product_title": b["product_title"],
+                "return_count": b["rows"],
+                "audited_rows": 0,
+                "not_audited_rows": b["not_audited_rows"],
+                "defect_rows": 0,
+                "mismatch_rows": 0,
+                "fee_avoidance_rows": 0,
+                "avg_defect_prob": None,
+                "avg_mismatch_prob": None,
+                "at_risk_value_eur": round(b["total_value_eur"], 2),
+                "severity": "not_audited",
+                "top_signal": "Not Audited (No Comments)",
+                "recommendation": "Export customer free-text comments from your return portal to audit this SKU.",
+            })
+            continue
+
+        n = b["audited_rows"]
         avg_defect = round(b["defect_prob_sum"] / n, 3)
         avg_mismatch = round(b["mismatch_prob_sum"] / n, 3)
         if b["defect_rows"] >= max(1, math.ceil(n * 0.4)):
             severity = "critical"
-            top_signal = "Hidden SKU Quality / Listing Defect"
-            recommendation = "Audit batch QC, packaging padding, and PDP size measurements immediately."
+            if b["reported_damage_rows"] >= b["hidden_defect_rows"]:
+                top_signal = "Transit / Packaging Damage Cluster"
+                recommendation = "Upgrade inner packaging padding and review carrier damage rates for this SKU."
+            else:
+                top_signal = "Hidden SKU Quality / Listing Defect"
+                recommendation = "Audit batch QC and PDP size measurements — defects are being hidden under non-defect return reasons."
         elif b["fee_avoidance_rows"] >= max(1, math.ceil(n * 0.35)):
             severity = "warning"
             top_signal = "Reason Mismatch / Fee Avoidance"
@@ -586,12 +763,14 @@ async def audit_returns_csv(
         else:
             severity = "healthy"
             top_signal = "Consistent Returns"
-            recommendation = "No systemic SKU defect or abuse cluster detected."
+            recommendation = "No systemic SKU defect or fee-avoidance cluster detected."
 
         sku_heatmap.append({
             "sku": b["sku"],
             "product_title": b["product_title"],
             "return_count": b["rows"],
+            "audited_rows": n,
+            "not_audited_rows": b["not_audited_rows"],
             "defect_rows": b["defect_rows"],
             "mismatch_rows": b["mismatch_rows"],
             "fee_avoidance_rows": b["fee_avoidance_rows"],
@@ -603,23 +782,28 @@ async def audit_returns_csv(
             "recommendation": recommendation,
         })
 
-    severity_rank = {"critical": 0, "warning": 1, "healthy": 2}
-    sku_heatmap.sort(key=lambda x: (severity_rank[x["severity"]], -x["avg_defect_prob"], -x["avg_mismatch_prob"]))
+    severity_rank = {"critical": 0, "warning": 1, "healthy": 2, "not_audited": 3}
+    sku_heatmap.sort(key=lambda x: (severity_rank[x["severity"]], -(x["avg_defect_prob"] or 0), -(x["avg_mismatch_prob"] or 0)))
 
-    n_eval = max(1, len(evaluated))
+    mismatch_rate_pct = round((mismatch_count / ai_audited_count) * 100, 1) if ai_audited_count > 0 else None
     est_cost_usd = round((total_tokens / 1_000_000) * 0.041, 6)
 
     return {
         "summary": {
+            "total_rows_in_file": total_rows_in_file,
             "total_csv_rows_parsed": len(rows),
-            "rows_evaluated_by_ai": len(evaluated),
-            "truncated_for_free_preview": len(rows) > len(evaluated),
+            "rows_evaluated_by_ai": ai_audited_count,
+            "rows_not_audited": not_audited_count,
+            "truncated_for_free_preview": total_rows_in_file > len(rows),
             "mismatch_count": mismatch_count,
-            "mismatch_rate_pct": round((mismatch_count / n_eval) * 100, 1),
+            "mismatch_rate_pct": mismatch_rate_pct,
             "sku_defect_count": sku_defect_count,
+            "hidden_defect_count": hidden_defect_count,
+            "reported_damage_count": reported_damage_count,
             "fee_avoidance_count": fee_avoidance_count,
-            "flagged_merchandise_value_eur": round(defect_value + fee_avoidance_value, 2),
+            "flagged_merchandise_value_eur": round(flagged_value, 2),
         },
+        "warnings": warnings,
         "sku_heatmap": sku_heatmap,
         "rows": evaluated,
         "telemetry": {
@@ -629,7 +813,7 @@ async def audit_returns_csv(
             "latency_ms": elapsed_ms,
             "total_input_tokens": total_tokens,
             "est_api_cost_usd": est_cost_usd,
-            "zero_retention": True,
-            "tee_attested": True,
+            "zero_retention_policy": True,
+            "tee_tier_model": True,
         },
     }

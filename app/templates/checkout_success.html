@@ -6,11 +6,11 @@
     {% if verified %}
     <span class="eyebrow">Subscription Active · Ready for Live Webhooks</span>
     <h1>Welcome to {{ verified.plan.name }}</h1>
-    <p>Your subscription is verified. Copy your Bearer API token below and connect ReturnGO, Loop Returns, AfterShip, Gorgias, or Shopify Flow immediately.</p>
+    <p>Your subscription is verified. Save your Bearer API token in your password vault or workflow secrets now — you can also check monthly usage or open Stripe Billing anytime via <a href="/manage">/manage</a>.</p>
     {% else %}
     <span class="eyebrow">Checkout Verification</span>
     <h1>Subscription Session Not Verified</h1>
-    <p>We could not verify an active paid checkout session for this link. If you just completed payment, refresh in a few seconds or contact <a href="mailto:info@productivity-boost.com">info@productivity-boost.com</a>.</p>
+    <p>We could not verify an active paid DamageGate checkout session for this link. If you just completed payment, refresh in a few seconds or visit <a href="/manage">/manage</a> / contact <a href="mailto:info@productivity-boost.com">info@productivity-boost.com</a>.</p>
     <a href="/#pricing" class="btn btn-primary">Return to Pricing</a>
     {% endif %}
   </div>
@@ -22,28 +22,30 @@
     <div class="cards-2">
       <div class="card">
         <h3>Your Live Webhook Bearer Token</h3>
-        <p style="margin-bottom:10px">Store this token securely in your portal or workflow secrets. It unlocks <strong>{{ verified.plan.checks_per_month }} checks/month</strong> on EU-TEE <code>reax-1.5</code>.</p>
+        <p style="margin-bottom:10px">Unlocks <strong>{{ verified.plan.checks_per_month }} checks/month</strong> on EU-TEE <code>reax-1.5</code>. Store this token securely — you also use it on <a href="/manage">/manage</a> to open the billing portal.</p>
         <pre class="code-block" id="live-token-box">{{ verified.api_token }}</pre>
-        <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap">
+        <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
           <button type="button" class="btn btn-primary btn-sm" data-copy-target="live-token-box">Copy Token</button>
-          {% if verified.customer_id %}
           <form method="post" action="/api/billing/portal" style="margin:0">
-            <input type="hidden" name="customer_id" value="{{ verified.customer_id }}">
-            <button type="submit" class="btn btn-outline btn-sm">Manage Billing &amp; Invoices (Stripe Portal)</button>
+            <input type="hidden" name="portal_token" value="{{ verified.portal_token }}">
+            <button type="submit" class="btn btn-outline btn-sm">Open Stripe Billing Portal</button>
           </form>
-          {% endif %}
         </div>
       </div>
 
       <div class="card">
-        <h3>Quick-Test Your Live Damage Photo Webhook</h3>
+        <h3>Quick-Test Your Live JSON Photo Webhook</h3>
         <pre class="code-block" id="live-curl-box">curl -X POST {{ base_url }}/api/v1/webhook/return-photo \
   -H "Authorization: Bearer {{ verified.api_token }}" \
-  -F "sku_code=SKU-TEST-01" \
-  -F "sku_title=Ceramic Mug 350ml" \
-  -F "claimed_reason=Arrived damaged" \
-  -F "item_value_eur=24.00" \
-  -F "photo=@claim.jpg"</pre>
+  -H "Content-Type: application/json" \
+  -d '{
+    "photo_url": "{{ base_url }}/static/samples/cracked-mug.jpg",
+    "sku_code": "SKU-MUG-CER-02",
+    "sku_title": "Ceramic Mug 350ml",
+    "claimed_reason": "Arrived damaged",
+    "item_value_eur": 24.00,
+    "auto_approve_max_eur": 80.00
+  }'</pre>
         <button type="button" class="btn btn-outline btn-sm" style="margin-top:10px" data-copy-target="live-curl-box">Copy curl Command</button>
       </div>
     </div>

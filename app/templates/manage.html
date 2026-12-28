@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="prose-hero">
+  <div class="container">
+    <div class="breadcrumb"><a href="/">DamageGate</a> / Manage Subscription</div>
+    <span class="eyebrow">Self-Service Billing &amp; Quota Check</span>
+    <h1>Manage Your DamageGate Subscription &amp; Monthly Quota</h1>
+    <p>Enter your DamageGate Bearer API token (<code>dg_live_...</code>) to inspect remaining monthly checks or open the Stripe Customer Portal to update payment details, download VAT invoices, or cancel in one click.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="cards-2">
+      <div class="card">
+        <h3>1. Check Monthly Check Quota</h3>
+        <p style="margin-bottom:14px">Verify your active plan and remaining checks for the current UTC billing month.</p>
+        <form id="manage-usage-form">
+          <div class="field">
+            <label for="manage-api-token">DamageGate API Token</label>
+            <input type="text" id="manage-api-token" placeholder="dg_live_sub_..." autocomplete="off" spellcheck="false" required>
+          </div>
+          <button type="submit" class="btn btn-dark btn-block">Check Usage &amp; Plan →</button>
+        </form>
+        <div id="manage-usage-result" style="margin-top:14px" aria-live="polite"></div>
+      </div>
+
+      <div class="card">
+        <h3>2. Open Stripe Customer Portal (Invoices &amp; Cancel)</h3>
+        <p style="margin-bottom:14px">Authenticate with your API token to jump directly into your Stripe billing portal (strictly verified against your DamageGate subscription).</p>
+        <form method="post" action="/api/billing/portal">
+          <div class="field">
+            <label for="portal-api-token">DamageGate API Token</label>
+            <input type="text" id="portal-api-token" name="api_token" placeholder="dg_live_sub_..." autocomplete="off" spellcheck="false" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Open Stripe Billing Portal →</button>
+        </form>
+        <p style="margin-top:14px;font-size:0.82rem;color:#64748b">
+          Lost your API token? Email <a href="mailto:info@productivity-boost.com?subject=DamageGate%20Token%20%2F%20Portal%20Recovery">info@productivity-boost.com</a> from your Stripe billing email address for manual re-verification and portal link recovery.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

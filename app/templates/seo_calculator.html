@@ -5,7 +5,7 @@
 {
   "@context": "https://schema.org",
   "@type": "WebApplication",
-  "name": "ReturnGuard Return Fraud & Damage Photo ROI Calculator",
+  "name": "DamageGate Return Fraud & Damage Photo ROI Calculator",
   "applicationCategory": "BusinessApplication",
   "url": "{{ base_url }}/return-fraud-check-calculator",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
@@ -16,11 +16,11 @@
 {% block content %}
 <section class="prose-hero">
   <div class="container">
-    <div class="breadcrumb"><a href="/">ReturnGuard</a> / Return Fraud &amp; Damage Photo ROI Calculator</div>
+    <div class="breadcrumb"><a href="/">DamageGate</a> / Return Fraud &amp; Damage Photo ROI Calculator</div>
     <span class="eyebrow">Free Interactive DTC Tool · Instant ROI Estimate</span>
     <h1>Return Fraud &amp; Damage Photo Verification ROI Calculator</h1>
     <p>
-      Estimate how many CX review hours, shipping-fee mismatches, and portal upgrade costs your DTC brand or 3PL saves by pre-screening damage photos and return reasons with ReturnGuard (€49/mo Starter or €129/mo 3PL Scale). Default return rate uses the NRF 2025 online average (19.3%).
+      Estimate how many CX review hours, return-shipping fee mismatches, and portal upgrade costs your Shopify store or 3PL operation saves with DamageGate (€49/mo net Starter or €129/mo net 3PL Scale). Default 19.3% online return rate cites the <a href="https://nrf.com/research/2025-retail-returns-landscape" target="_blank" rel="noopener">NRF 2025 Retail Returns Landscape</a>.
     </p>
   </div>
 </section>
@@ -63,11 +63,11 @@
           </div>
           <div class="field">
             <label for="calc-mismatch">Estimated Reason-Mismatch / Fee-Avoidance Share (%)</label>
-            <input type="number" id="calc-mismatch" value="10" min="1" max="50" step="1">
+            <input type="number" id="calc-mismatch" value="8" min="1" max="50" step="1">
           </div>
         </form>
         <p style="font-size:0.78rem;color:#64748b;margin-top:10px">
-          Conservative model: assumes 65% triage time reduction on pre-screened photo claims plus partial recovery of €6.90 return-shipping fee avoidance and preventable SKU defect leakage. Figures are planning estimates, not guaranteed savings.
+          Conservative planning model: assumes 60% triage time reduction on pre-screened photo claims, recovery of €6.90 return-shipping labels on 50% of flagged mismatches, and a modest 1.5% preventable SKU-defect impact (25% margin/handling cost). Figures are illustrative estimates, not guaranteed results.
         </p>
       </div>
 
@@ -76,11 +76,11 @@
         <div class="kpi-strip" style="grid-template-columns:1fr 1fr">
           <div class="kpi-card">
             <div class="kpi-label">Est. Net Annual Benefit</div>
-            <div class="kpi-val emerald" id="out-net-annual">€8,400 / yr</div>
+            <div class="kpi-val emerald" id="out-net-annual">€4,478 / yr</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Portal Upgrade Saved vs $297/mo</div>
-            <div class="kpi-val" id="out-portal-savings">€2,690 / yr</div>
+            <div class="kpi-val" id="out-portal-savings">€2,691 / yr</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Monthly Returns / Photos</div>
@@ -88,15 +88,15 @@
           </div>
           <div class="kpi-card">
             <div class="kpi-label">CX Hours Saved / Mo</div>
-            <div class="kpi-val amber" id="out-hours-saved">5.2 h / mo</div>
+            <div class="kpi-val amber" id="out-hours-saved">4.8 h / mo</div>
           </div>
         </div>
 
         <div class="rule-grid">
-          <div class="rule-chip"><strong>CX Labor Saved</strong><span id="out-labor-saved">€146 / mo</span></div>
-          <div class="rule-chip"><strong>Mismatch / Defect Leakage</strong><span id="out-leakage-saved">€660 / mo</span></div>
+          <div class="rule-chip"><strong>CX Labor Saved</strong><span id="out-labor-saved">€136 / mo</span></div>
+          <div class="rule-chip"><strong>Shipping &amp; Defect Savings</strong><span id="out-leakage-saved">€287 / mo</span></div>
           <div class="rule-chip"><strong>Recommended Plan</strong><span id="out-recommended-plan">Starter (€49/mo)</span></div>
-          <div class="rule-chip"><strong>EU-TEE Compliance</strong><span>Zero photo retention + AVV</span></div>
+          <div class="rule-chip"><strong>EU-TEE Compliance</strong><span>Zero photo storage + Art. 28 DPA</span></div>
         </div>
 
         <div class="upgrade-inline" style="margin-top:16px">

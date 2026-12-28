@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hmac
 from pathlib import Path
 from typing import Any
@@ -8,16 +9,25 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.billing import (
     PLANS,
-    create_billing_portal_url,
+    create_billing_portal_url_for_subscription,
     create_checkout_session,
     verify_api_token,
     verify_checkout_success,
+    verify_portal_token,
 )
 from app.config import get_settings
-from app.dm_client import LiveAPIError, analyze_damage_photo, audit_returns_csv
+from app.dm_client import (
+    LiveAPIError,
+    analyze_damage_photo,
+    audit_returns_csv,
+    fetch_photo_from_url,
+    parse_optional_eur_value,
+    parse_returns_csv,
+)
 from app.metrics import MetricsAndRateLimiter
 from app.samples import SAMPLE_PHOTOS, SAMPLE_RETURNS_CSV
 
@@ -26,11 +36,11 @@ STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
 
 settings = get_settings()
-metrics = MetricsAndRateLimiter(settings.data_dir)
+metrics = MetricsAndRateLimiter(settings.data_dir, test_secret=settings.stats_token)
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 app = FastAPI(
-    title="ReturnGuard — Damage Photo Gate & Return-Reason Audit",
+    title="DamageGate — AI Damage Photo Gate & Return-Reason Audit",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -40,12 +50,30 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.middleware("http")
-async def security_headers_middleware(request: Request, call_next):
+async def host_redirect_and_security_headers(request: Request, call_next):
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    if host in settings.legacy_hosts and request.url.path != "/healthz":
+        target = f"{settings.app_base_url}{request.url.path}"
+        if request.url.query:
+            target += f"?{request.url.query}"
+        return RedirectResponse(url=target, status_code=301)
+
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "form-action 'self' https://checkout.stripe.com https://billing.stripe.com; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'"
+    )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -74,11 +102,26 @@ def _base_ctx(request: Request, path: str, title: str, description: str, og_type
     }
 
 
-@app.get("/healthz")
+@app.exception_handler(StarletteHTTPException)
+async def custom_http_exception_handler(request: Request, exc: StarletteHTTPException):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse(status_code=exc.status_code, content={"error": {"code": f"http_{exc.status_code}", "message": str(exc.detail)}})
+    if exc.status_code == 404:
+        ctx = _base_ctx(
+            request,
+            request.url.path,
+            "Page Not Found | DamageGate",
+            "The requested DamageGate page could not be found.",
+        )
+        return templates.TemplateResponse(request, "404.html", ctx, status_code=404)
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc.detail)})
+
+
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 async def healthz() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "returnguard",
+        "service": "damagegate",
         "model": settings.dm_model,
         "region": settings.dm_region,
         "dm_api_configured": bool(settings.dm_api_key),
@@ -87,14 +130,15 @@ async def healthz() -> dict[str, Any]:
     }
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 async def home(request: Request) -> HTMLResponse:
-    metrics.record(request, "page_view", "/")
+    if request.method == "GET":
+        metrics.record(request, "page_view", "/")
     ctx = _base_ctx(
         request,
         "/",
-        "ReturnGuard — AI Damage Photo Gate & Return-Reason Audit for Shopify & 3PLs (€49/mo)",
-        "Pre-screen customer damage photos and audit Shopify, ReturnGO, Loop & AfterShip returns CSVs in one attested EU-TEE call. €49/mo flat — no $300/mo enterprise upgrade.",
+        "DamageGate — AI Damage Photo Gate & Return-Reason Audit",
+        "Cut manual return photo triage & find hidden SKU defects in Shopify, ReturnGO, Loop & AfterShip CSVs. EU-TEE zero retention, €49/mo net.",
     )
     return templates.TemplateResponse(request, "index.html", ctx)
 
@@ -105,8 +149,8 @@ async def seo_photo_verification(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/shopify-return-damage-photo-verification",
-        "Shopify Return Damage Photo Verification — EU-TEE Multimodal Photo Gate | ReturnGuard",
-        "Automatically pre-screen Shopify & 3PL customer damage photos in one attested EU-TEE call (<$0.10/1,000 images). Flag blurry photos, spot mismatches, keep human review on denials.",
+        "Shopify Return Damage Photo Verification | DamageGate",
+        "Pre-screen Shopify & 3PL damage photos in one EU-TEE call. Spot blurry boxes, flag mismatches, keep human sign-off on denials. €49/mo net.",
     )
     return templates.TemplateResponse(request, "seo_photo.html", ctx)
 
@@ -117,8 +161,8 @@ async def seo_returngo_loop_addon(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/returngo-loop-addon",
-        "ReturnGO & Loop Returns Photo + Reason Audit Add-On (€49/mo Flat) | ReturnGuard",
-        "Add AI damage photo verification and return-reason auditing to ReturnGO, Loop, AfterShip & Gorgias for €49/mo flat — instead of upgrading to $297–$340/mo enterprise tiers.",
+        "ReturnGO & Loop Photo + Reason Audit Add-On | DamageGate",
+        "Add EU-TEE damage photo screening & SKU CSV auditing alongside ReturnGO, Loop, AfterShip or Gorgias for €49/mo net — without $297–$340/mo tiers.",
     )
     return templates.TemplateResponse(request, "seo_addon.html", ctx)
 
@@ -129,8 +173,8 @@ async def seo_reason_audit(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/ecommerce-return-reason-audit",
-        "E-Commerce Return-Reason & SKU Defect Audit — Free CSV Analyzer | ReturnGuard",
-        "Upload your Shopify, ReturnGO, Loop, or AfterShip returns CSV to expose hidden SKU quality defects, misleading size charts, and fee-avoidance reason mismatches.",
+        "E-Commerce Return-Reason & SKU Defect Audit | DamageGate",
+        "Upload up to 100 Shopify, ReturnGO, Loop or AfterShip return rows free. Expose hidden SKU defects, bad size charts & fee-avoidance mismatches.",
     )
     return templates.TemplateResponse(request, "seo_audit.html", ctx)
 
@@ -141,10 +185,21 @@ async def seo_calculator(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/return-fraud-check-calculator",
-        "Free Return Fraud & Damage Photo ROI Calculator for DTC Brands | ReturnGuard",
-        "Calculate how much your Shopify or 3PL team saves by pre-screening damage photos and return-reason mismatches vs. manual CX review and $300+/mo return portals.",
+        "Return Fraud & Damage Photo ROI Calculator | DamageGate",
+        "Estimate CX hours saved and return leakage caught for your Shopify store or 3PL operation vs. manual review and $297–$340/mo portal tiers.",
     )
     return templates.TemplateResponse(request, "seo_calculator.html", ctx)
+
+
+@app.get("/manage", response_class=HTMLResponse)
+async def manage_subscription_page(request: Request) -> HTMLResponse:
+    ctx = _base_ctx(
+        request,
+        "/manage",
+        "Manage Subscription & API Quota | DamageGate",
+        "Check monthly DamageGate check usage, open the Stripe Billing Portal to cancel or download invoices, or recover support access.",
+    )
+    return templates.TemplateResponse(request, "manage.html", ctx)
 
 
 @app.get("/impressum", response_class=HTMLResponse)
@@ -152,8 +207,8 @@ async def legal_impressum(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/impressum",
-        "Impressum & Legal Notice | ReturnGuard",
-        "Legal notice (Impressum) for ReturnGuard operated by productivity-boost.com Betriebs UG (haftungsbeschränkt) & Co. KG, Passau, Germany.",
+        "Impressum (Legal Notice) | DamageGate",
+        "Legal notice (Impressum) for DamageGate operated by productivity-boost.com Betriebs UG (haftungsbeschränkt) & Co. KG, Passau, Germany.",
     )
     return templates.TemplateResponse(request, "legal_impressum.html", ctx)
 
@@ -163,7 +218,7 @@ async def legal_privacy(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/privacy",
-        "Privacy Policy & GDPR Art. 28 DPA (AVV) | ReturnGuard",
+        "Privacy Policy & Zero Retention | DamageGate",
         "Zero-retention EU-TEE processing on attested European hardware. Customer damage photos and CSV rows are discarded immediately after inference.",
     )
     return templates.TemplateResponse(request, "legal_privacy.html", ctx)
@@ -174,8 +229,8 @@ async def legal_terms(request: Request) -> HTMLResponse:
     ctx = _base_ctx(
         request,
         "/terms",
-        "Terms of Service & Click-Wrap DPA (AGB / AVV) | ReturnGuard",
-        "ReturnGuard B2B Terms of Service, GDPR Art. 28 Data Processing Agreement, and mandatory human-in-the-loop rule for final consumer return denials.",
+        "Terms of Service & GDPR Art. 28 DPA | DamageGate",
+        "DamageGate B2B Terms of Service, full GDPR Art. 28 Data Processing Agreement (AVV), EU sub-processor list, and human-in-the-loop denial rule.",
     )
     return templates.TemplateResponse(request, "legal_terms.html", ctx)
 
@@ -188,8 +243,8 @@ async def checkout_success(request: Request, session_id: str = Query(default="")
     ctx = _base_ctx(
         request,
         "/checkout/success",
-        "Subscription Active — Webhook Credentials | ReturnGuard",
-        "Your ReturnGuard subscription is active. Copy your live Webhook URL and Bearer API token to connect ReturnGO, Loop, AfterShip, or Gorgias.",
+        "Subscription Active — API Credentials | DamageGate",
+        "Your DamageGate subscription is active. Copy your live Bearer API token and webhook recipes to connect Shopify Flow, Gorgias, or CSV automation.",
     )
     ctx["verified"] = verified
     return templates.TemplateResponse(request, "checkout_success.html", ctx)
@@ -215,6 +270,7 @@ async def sitemap_xml() -> Response:
         ("/returngo-loop-addon", "0.9", "weekly"),
         ("/ecommerce-return-reason-audit", "0.9", "weekly"),
         ("/return-fraud-check-calculator", "0.85", "weekly"),
+        ("/manage", "0.4", "monthly"),
         ("/impressum", "0.3", "monthly"),
         ("/privacy", "0.3", "monthly"),
         ("/terms", "0.3", "monthly"),
@@ -243,9 +299,9 @@ async def api_demo_photo(
     sample_id: str = Form(default=""),
     sku_code: str = Form(default=""),
     sku_title: str = Form(default=""),
-    claimed_reason: str = Form(default="Arrived damaged / broken"),
+    claimed_reason: str = Form(default=""),
     customer_note: str = Form(default=""),
-    item_value_eur: float = Form(default=39.0),
+    item_value_eur: str = Form(default=""),
     photo: UploadFile | None = File(default=None),
 ) -> JSONResponse:
     allowed, remaining, retry_after = metrics.check_rate_limit(
@@ -258,16 +314,20 @@ async def api_demo_photo(
             content={
                 "error": {
                     "code": "free_limit_reached",
-                    "message": f"You used all {settings.free_photo_limit_per_day} free damage photo checks for today. Upgrade to Starter (€49/mo for 1,000 checks + webhooks) for instant unlimited testing.",
+                    "message": f"You used all {settings.free_photo_limit_per_day} free damage photo checks for today. Upgrade to Starter (€49/mo net for 1,000 checks/month + webhooks) to continue.",
                     "retry_after_seconds": retry_after,
                     "upgrade_url": "/#pricing",
                 }
             },
         )
 
+    parsed_val = parse_optional_eur_value(item_value_eur)
+    raw_val_supplied = bool(item_value_eur.strip())
+
     image_bytes: bytes = b""
     if photo is not None and photo.filename:
         image_bytes = await photo.read(6 * 1024 * 1024 + 1)
+        # M7: If custom upload has empty/NaN/non-positive item_value_eur, parsed_val stays None -> forces human_review!
     elif sample_id in SAMPLE_PHOTOS:
         sample = SAMPLE_PHOTOS[sample_id]
         sample_path = STATIC_DIR / "samples" / sample["filename"]
@@ -278,13 +338,22 @@ async def api_demo_photo(
         sku_title = sku_title or sample["sku_title"]
         claimed_reason = claimed_reason or sample["claimed_reason"]
         customer_note = customer_note or sample["customer_note"]
-        if item_value_eur <= 0:
-            item_value_eur = sample["item_value_eur"]
+        if not raw_val_supplied:
+            parsed_val = sample["item_value_eur"]
+        # Note: if caller explicitly passed item_value_eur="" (empty) or "nan", wait:
+        # In HTML form, empty input sends "". If caller explicitly sent non-finite "nan", raw_val_supplied=True & parsed_val=None -> human_review!
+        # Wait: if caller explicitly sent item_value_eur="" via curl on a sample, let's check if form field was present!
+        form_data = await request.form()
+        if "item_value_eur" in form_data and not str(form_data.get("item_value_eur") or "").strip():
+            parsed_val = None
     else:
         return JSONResponse(
             status_code=400,
             content={"error": {"code": "missing_photo", "message": "Upload a JPEG/PNG/WebP photo or choose one of the 1-click sample scenarios."}},
         )
+
+    if not claimed_reason:
+        claimed_reason = "Arrived damaged / broken"
 
     try:
         result = await analyze_damage_photo(
@@ -294,7 +363,7 @@ async def api_demo_photo(
             sku_title=sku_title,
             claimed_reason=claimed_reason,
             customer_note=customer_note,
-            item_value_eur=item_value_eur,
+            item_value_eur=parsed_val,
         )
     except LiveAPIError as exc:
         return JSONResponse(
@@ -329,7 +398,7 @@ async def api_demo_csv(
             content={
                 "error": {
                     "code": "free_limit_reached",
-                    "message": f"You used all {settings.free_csv_limit_per_day} free CSV audits for today. Upgrade to Starter (€49/mo) for 1,000 monthly checks + webhooks.",
+                    "message": f"You used all {settings.free_csv_limit_per_day} free CSV audits for today. Upgrade to Starter (€49/mo net for 1,000 checks/month + webhooks) to continue.",
                     "retry_after_seconds": retry_after,
                     "upgrade_url": "/#pricing",
                 }
@@ -352,7 +421,7 @@ async def api_demo_csv(
     else:
         return JSONResponse(
             status_code=400,
-            content={"error": {"code": "empty_csv", "message": "Upload a CSV export, paste CSV rows, or click 'Load Sample Shopify CSV'."}},
+            content={"error": {"code": "empty_csv", "message": "Upload a CSV export, paste CSV rows, or click 'Load & Audit Sample CSV'."}},
         )
 
     try:
@@ -360,7 +429,7 @@ async def api_demo_csv(
             settings=settings,
             csv_text=raw_csv,
             max_rows=settings.free_csv_max_rows,
-            ai_cap=settings.free_csv_ai_sample_cap,
+            reject_over_limit=False,
         )
     except LiveAPIError as exc:
         return JSONResponse(
@@ -383,10 +452,10 @@ async def api_checkout(request: Request, plan: str = Form(default="starter_49"))
     metrics.record(request, "checkout_click", plan)
     try:
         checkout_url = create_checkout_session(settings, plan)
-    except Exception as exc:
+    except Exception:
         return JSONResponse(
             status_code=503,
-            content={"error": {"code": "checkout_unavailable", "message": f"Stripe Checkout could not be initialized: {exc}"}},
+            content={"error": {"code": "checkout_unavailable", "message": "Checkout service is temporarily unavailable. Please retry shortly."}},
         )
 
     accept = (request.headers.get("accept") or "").lower()
@@ -395,34 +464,137 @@ async def api_checkout(request: Request, plan: str = Form(default="starter_49"))
     return RedirectResponse(url=checkout_url, status_code=303)
 
 
+def _extract_bearer(request: Request) -> str:
+    auth = request.headers.get("authorization") or ""
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+
 @app.post("/api/billing/portal")
-async def api_billing_portal(customer_id: str = Form(...)) -> Response:
+async def api_billing_portal(
+    request: Request,
+    portal_token: str = Form(default=""),
+    api_token: str = Form(default=""),
+) -> Response:
+    """M5: Strictly authenticated billing portal via signed portal_token OR valid active Bearer/form API token."""
+    customer_id = ""
+    subscription_id = ""
+
+    bearer = _extract_bearer(request) or api_token.strip()
+    if bearer:
+        sub = verify_api_token(settings, bearer)
+        if not sub:
+            return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Invalid or inactive API token."}})
+        customer_id = str(sub.get("customer_id") or "")
+        subscription_id = str(sub.get("subscription_id") or "")
+    elif portal_token.strip():
+        verified_pair = verify_portal_token(settings, portal_token)
+        if not verified_pair:
+            return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Invalid or expired portal session token. Open /manage with your API token."}})
+        customer_id, subscription_id = verified_pair
+    else:
+        return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Authentication required to open the billing portal."}})
+
     try:
-        portal_url = create_billing_portal_url(settings, customer_id)
-    except Exception as exc:
-        return JSONResponse(status_code=503, content={"error": {"code": "portal_unavailable", "message": str(exc)}})
+        portal_url = create_billing_portal_url_for_subscription(settings, customer_id, subscription_id)
+    except PermissionError:
+        return JSONResponse(status_code=403, content={"error": {"code": "forbidden", "message": "Subscription access denied."}})
+    except Exception:
+        return JSONResponse(status_code=503, content={"error": {"code": "portal_unavailable", "message": "Could not open billing portal right now. Please retry or contact support."}})
+
+    accept = (request.headers.get("accept") or "").lower()
+    if "application/json" in accept:
+        return JSONResponse(content={"url": portal_url})
     return RedirectResponse(url=portal_url, status_code=303)
 
 
+@app.get("/api/v1/usage")
+async def api_v1_usage(request: Request) -> JSONResponse:
+    token = _extract_bearer(request)
+    sub = verify_api_token(settings, token)
+    if not sub:
+        return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Valid active DamageGate Bearer API token required."}})
+    quota = metrics.get_subscription_usage(sub["subscription_id"], sub["checks_per_month"])
+    return JSONResponse(content={"plan": sub["plan"], "plan_name": sub["plan_name"], "status": sub["status"], "quota": quota})
+
+
 @app.post("/api/v1/webhook/return-photo")
-async def webhook_return_photo(
-    request: Request,
-    sku_code: str = Form(default=""),
-    sku_title: str = Form(default=""),
-    claimed_reason: str = Form(default="Arrived damaged"),
-    customer_note: str = Form(default=""),
-    item_value_eur: float = Form(default=49.0),
-    photo: UploadFile = File(...),
-) -> JSONResponse:
-    auth = request.headers.get("authorization") or ""
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+async def webhook_return_photo(request: Request) -> JSONResponse:
+    """M1 + M2 + Minor 2: Authenticates first, supports BOTH JSON (photo_url / photo_base64) and multipart file upload, enforces monthly quota."""
+    token = _extract_bearer(request)
     sub = verify_api_token(settings, token)
     if not sub:
         return JSONResponse(
             status_code=401,
-            content={"error": {"code": "unauthorized", "message": "Valid active ReturnGuard Bearer API token required."}},
+            content={"error": {"code": "unauthorized", "message": "Valid active DamageGate Bearer API token required."}},
         )
-    image_bytes = await photo.read(6 * 1024 * 1024 + 1)
+
+    ctype = (request.headers.get("content-type") or "").lower()
+    sku_code = ""
+    sku_title = ""
+    claimed_reason = "Arrived damaged"
+    customer_note = ""
+    item_value_eur: float | None = None
+    auto_approve_max_eur: float | None = None
+    image_bytes = b""
+
+    try:
+        if "application/json" in ctype:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise LiveAPIError("JSON body must be an object.", status_code=400, code="invalid_request", retryable=False)
+            sku_code = str(body.get("sku_code") or "")
+            sku_title = str(body.get("sku_title") or "")
+            claimed_reason = str(body.get("claimed_reason") or "Arrived damaged")
+            customer_note = str(body.get("customer_note") or "")
+            item_value_eur = parse_optional_eur_value(body.get("item_value_eur"))
+            auto_approve_max_eur = parse_optional_eur_value(body.get("auto_approve_max_eur"))
+            if body.get("photo_url"):
+                image_bytes = await fetch_photo_from_url(str(body["photo_url"]))
+            elif body.get("photo_base64"):
+                raw_b64 = str(body["photo_base64"])
+                if "," in raw_b64 and raw_b64.startswith("data:"):
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                try:
+                    image_bytes = base64.b64decode(raw_b64, validate=True)
+                except Exception as exc:
+                    raise LiveAPIError("Invalid photo_base64 payload.", status_code=400, code="invalid_image", retryable=False) from exc
+            else:
+                raise LiveAPIError("JSON request must include photo_url (HTTPS) or photo_base64.", status_code=400, code="missing_photo", retryable=False)
+        else:
+            form = await request.form()
+            sku_code = str(form.get("sku_code") or "")
+            sku_title = str(form.get("sku_title") or "")
+            claimed_reason = str(form.get("claimed_reason") or "Arrived damaged")
+            customer_note = str(form.get("customer_note") or "")
+            item_value_eur = parse_optional_eur_value(form.get("item_value_eur"))
+            auto_approve_max_eur = parse_optional_eur_value(form.get("auto_approve_max_eur"))
+            photo_field = form.get("photo")
+            photo_url_field = str(form.get("photo_url") or "").strip()
+            if hasattr(photo_field, "read"):
+                image_bytes = await photo_field.read(6 * 1024 * 1024 + 1)
+            elif photo_url_field:
+                image_bytes = await fetch_photo_from_url(photo_url_field)
+            else:
+                raise LiveAPIError("Provide a multipart 'photo' file or 'photo_url'.", status_code=400, code="missing_photo", retryable=False)
+    except LiveAPIError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": "Malformed request body."}})
+
+    # M2: Enforce monthly subscription quota
+    ok_quota, quota_info = metrics.consume_subscription_quota(sub["subscription_id"], sub["checks_per_month"], 1)
+    if not ok_quota:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "error": {
+                    "code": "monthly_quota_exceeded",
+                    "message": f"Monthly quota of {sub['checks_per_month']} checks reached for {quota_info['month']}. Upgrade via /manage.",
+                    "quota": quota_info,
+                }
+            },
+        )
+
     try:
         result = await analyze_damage_photo(
             settings=settings,
@@ -432,38 +604,79 @@ async def webhook_return_photo(
             claimed_reason=claimed_reason,
             customer_note=customer_note,
             item_value_eur=item_value_eur,
+            auto_approve_max_eur=auto_approve_max_eur,
         )
     except LiveAPIError as exc:
+        metrics.refund_subscription_quota(sub["subscription_id"], 1)
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
     finally:
         del image_bytes
+
     result["subscription_plan"] = sub["plan"]
+    result["quota"] = quota_info
     return JSONResponse(content=result)
 
 
 @app.post("/api/v1/webhook/return-csv")
-async def webhook_return_csv(
-    request: Request,
-    csv_text: str = Form(default=""),
-    csv_file: UploadFile | None = File(default=None),
-) -> JSONResponse:
-    auth = request.headers.get("authorization") or ""
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+async def webhook_return_csv(request: Request) -> JSONResponse:
+    """M2 + M3 + Minor 2: Auth first, accepts JSON {csv_text} or multipart csv_file/csv_text, enforces quota without silently dropping rows."""
+    token = _extract_bearer(request)
     sub = verify_api_token(settings, token)
     if not sub:
         return JSONResponse(
             status_code=401,
-            content={"error": {"code": "unauthorized", "message": "Valid active ReturnGuard Bearer API token required."}},
+            content={"error": {"code": "unauthorized", "message": "Valid active DamageGate Bearer API token required."}},
         )
-    raw_csv = csv_text
-    if csv_file is not None and csv_file.filename:
-        raw_bytes = await csv_file.read(4 * 1024 * 1024 + 1)
-        raw_csv = raw_bytes.decode("utf-8-sig", errors="replace")
+
+    ctype = (request.headers.get("content-type") or "").lower()
+    raw_csv = ""
     try:
-        result = await audit_returns_csv(settings=settings, csv_text=raw_csv, max_rows=250, ai_cap=100)
+        if "application/json" in ctype:
+            body = await request.json()
+            raw_csv = str((body or {}).get("csv_text") or "")
+        else:
+            form = await request.form()
+            csv_file = form.get("csv_file")
+            if hasattr(csv_file, "read"):
+                raw_bytes = await csv_file.read(4 * 1024 * 1024 + 1)
+                if len(raw_bytes) > 4 * 1024 * 1024:
+                    raise LiveAPIError("CSV file exceeds 4 MiB limit.", status_code=413, code="payload_too_large", retryable=False)
+                raw_csv = raw_bytes.decode("utf-8-sig", errors="replace")
+            else:
+                raw_csv = str(form.get("csv_text") or "")
     except LiveAPIError as exc:
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": "Malformed CSV request."}})
+
+    batch_cap = sub.get("max_csv_batch_rows", settings.paid_csv_max_batch_rows)
+    try:
+        parsed_rows, _, _ = parse_returns_csv(raw_csv, max_rows=batch_cap, reject_over_limit=True)
+    except LiveAPIError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
+
+    billable_units = sum(1 for r in parsed_rows if r["customer_comment"])
+    ok_quota, quota_info = metrics.consume_subscription_quota(sub["subscription_id"], sub["checks_per_month"], billable_units)
+    if not ok_quota:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "error": {
+                    "code": "monthly_quota_exceeded",
+                    "message": f"Batch requires {billable_units} checks, but only {quota_info['remaining']} of {quota_info['limit']} remain for {quota_info['month']}.",
+                    "quota": quota_info,
+                }
+            },
+        )
+
+    try:
+        result = await audit_returns_csv(settings=settings, csv_text=raw_csv, max_rows=batch_cap, reject_over_limit=True)
+    except LiveAPIError as exc:
+        metrics.refund_subscription_quota(sub["subscription_id"], billable_units)
+        return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
+
     result["subscription_plan"] = sub["plan"]
+    result["quota"] = quota_info
     return JSONResponse(content=result)
 
 
@@ -484,8 +697,18 @@ async def track_event(request: Request) -> JSONResponse:
 async def internal_stats(request: Request) -> JSONResponse:
     if not settings.stats_token:
         raise HTTPException(status_code=404, detail="Not found")
-    auth = request.headers.get("authorization") or ""
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    token = _extract_bearer(request)
     if not hmac.compare_digest(token, settings.stats_token):
         raise HTTPException(status_code=401, detail="Unauthorized")
     return JSONResponse(content=metrics.snapshot())
+
+
+@app.post("/api/internal/stats/reset")
+async def internal_stats_reset(request: Request) -> JSONResponse:
+    if not settings.stats_token:
+        raise HTTPException(status_code=404, detail="Not found")
+    token = _extract_bearer(request)
+    if not hmac.compare_digest(token, settings.stats_token):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    metrics.reset()
+    return JSONResponse(content={"ok": True, "reset": True})

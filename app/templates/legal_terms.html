@@ -3,33 +3,38 @@
 {% block content %}
 <section class="prose-hero">
   <div class="container">
-    <div class="breadcrumb"><a href="/">ReturnGuard</a> / Terms of Service &amp; Click-Wrap DPA</div>
-    <h1>Terms of Service &amp; Click-Wrap GDPR DPA (AGB &amp; AVV)</h1>
-    <p>Version 1.0 · Effective 28 December 2026 · Operated by productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG, Passau, Germany.</p>
+    <div class="breadcrumb"><a href="/">DamageGate</a> / Terms of Service &amp; GDPR Art. 28 DPA</div>
+    <h1>Terms of Service &amp; GDPR Art. 28 Data Processing Agreement (AGB &amp; AVV)</h1>
+    <p>Version 1.1 · Effective 28 December 2026 · Operated by productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG, Passau, Germany.</p>
   </div>
 </section>
 
 <section class="section">
   <div class="container">
-    <div class="card" style="max-width:820px;display:grid;gap:18px">
+    <div class="card" style="max-width:840px;display:grid;gap:18px">
       <div>
         <h2>1. Scope (B2B Merchants &amp; 3PL Operators)</h2>
-        <p>ReturnGuard provides automated multimodal damage photo pre-screening and return-reason CSV auditing exclusively for commercial merchants, e-commerce brands, and 3PL logistics operators (§ 14 BGB). By starting a paid subscription via Stripe Checkout, you accept these Terms and the integrated GDPR Art. 28 Data Processing Agreement (AVV/DPA).</p>
+        <p>DamageGate provides multimodal damage photo pre-screening and return-reason CSV auditing exclusively for commercial merchants, e-commerce brands, and 3PL operators (§ 14 BGB). By checking out a paid plan on Stripe, the merchant ("Controller") accepts these Terms and the Art. 28 GDPR Data Processing Agreement (Section 4 below) with productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG ("Processor").</p>
       </div>
       <div>
         <h2>2. Advisory Pre-Screening Only — Mandatory Human-in-the-Loop</h2>
-        <p><strong>ReturnGuard never issues legally binding consumer return denials.</strong> All calibrated probabilities and routing labels (<code>auto_approve_low_value</code>, <code>request_clearer_photo</code>, <code>human_review</code>) are operational decision aids. The merchant remains solely responsible for ensuring that any final rejection of a consumer statutory warranty, withdrawal (§§ 355–356 BGB), or refund claim is reviewed and decided by a human agent. ReturnGuard is not a forensic deepfake-detection service.</p>
+        <p><strong>DamageGate never issues legally binding consumer return denials.</strong> All calibrated probabilities and routing tags (<code>dg:auto-approve</code>, <code>dg:reshoot</code>, <code>dg:human-review</code>) are operational decision aids. The merchant remains solely responsible for ensuring that any final denial of a consumer statutory warranty, withdrawal (§§ 355–356 BGB), or refund claim is decided by a human agent. DamageGate is not a forensic deepfake-detection service.</p>
       </div>
       <div>
-        <h2>3. Pricing, Billing &amp; Cancellation</h2>
-        <p>Subscriptions are billed monthly in advance via Stripe (€49.00/month net for Starter up to 1,000 checks/month; €129.00/month net for 3PL/Scale up to 5,000 checks/month), plus applicable statutory VAT (or B2B reverse charge where a valid EU VAT ID is entered). Subscriptions may be cancelled anytime prior to the next billing cycle via the Stripe Customer Portal.</p>
+        <h2>3. Pricing, Quotas, Billing &amp; Cancellation</h2>
+        <p>Subscriptions are billed monthly in advance in EUR via Stripe (€49.00/month net for Starter up to 1,000 metered checks/month and 250 CSV rows/request; €129.00/month net for 3PL/Scale up to 5,000 metered checks/month and 500 CSV rows/request), plus applicable statutory VAT or B2B reverse charge. Non-EUR cards may display local currency conversion at Stripe Checkout. Subscriptions may be cancelled anytime prior to renewal via <a href="/manage">/manage</a> (Stripe Customer Portal).</p>
       </div>
       <div>
-        <h2>4. Data Processing Agreement (Art. 28 GDPR / AVV)</h2>
-        <p>Where customer return photos or order comments contain personal data (e.g., incidental faces, shipping labels, or order notes), productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG acts as Processor under Art. 28 GDPR. Technical and organizational measures include TLS 1.3 transport encryption, in-RAM EXIF stripping, attested European TEE inference (<code>reax-1.5</code> EU-TEE), immediate zero-retention memory release after inference, and EU-only sub-processors (Hetzner Online GmbH; Decision Models EU-TEE; Stripe Payments Europe Ltd. for merchant billing). Breach notification occurs without undue delay and within 48 hours of awareness.</p>
+        <h2>4. Data Processing Agreement pursuant to Art. 28(3) GDPR (AVV / DPA)</h2>
+        <p><strong>4.1 Subject Matter, Nature, Purpose &amp; Duration:</strong> Processor processes merchant-submitted return photos (which may incidentally depict faces, home backgrounds, or shipping labels) and return CSV comments solely to return typed damage/consistency routing JSON to the Controller. Processing lasts only for the milliseconds required to complete each API request during an active subscription.</p>
+        <p style="margin-top:8px"><strong>4.2 Documented Instructions (Art. 28(3)(a)):</strong> Processor processes personal data exclusively on Controller's documented instructions triggered by Controller's API/web calls and never trains models on Controller data. Processor promptly informs Controller if an instruction appears to infringe GDPR.</p>
+        <p style="margin-top:8px"><strong>4.3 Confidentiality &amp; Security Measures (Art. 28(3)(b)–(c) &amp; Art. 32):</strong> Authorized personnel are bound to statutory and contractual confidentiality. Technical and organizational measures (TOMs) include TLS 1.3 transport encryption, strict in-RAM EXIF/GPS stripping, execution exclusively on attested European TEE GPU nodes (<code>reax-1.5</code> EU-TEE, zero non-TEE fallback), SSRF egress restrictions on <code>photo_url</code> fetches, and immediate volatile memory release after inference.</p>
+        <p style="margin-top:8px"><strong>4.4 Authorized Sub-Processors &amp; Changes (Art. 28(2), 28(4)):</strong> Controller grants general authorization for the EU-only infrastructure sub-processors listed in Section 2 of <a href="/privacy">/privacy</a> and the live register at <a href="https://decisionmodels.io/legal/subprocessors" target="_blank" rel="noopener">decisionmodels.io/legal/subprocessors</a> (Hetzner Online GmbH Germany/Finland; UpCloud Oy Finland/EU; BESTCONNECT/GPU Server Hub Katowice Poland; Verda Cloud Oy Finland), each bound by equivalent Art. 28(4) obligations. Processor notifies Controller of intended sub-processor additions or replacements at least 7 days in advance by email and on this page, allowing Controller to object on reasonable data-protection grounds and terminate affected services with a pro-rata refund of unused prepaid fees if unresolved.</p>
+        <p style="margin-top:8px"><strong>4.5 Assistance, Breach Notice &amp; Audits (Art. 28(3)(e)–(h)):</strong> Because uploaded photos and CSV contents are discarded immediately from RAM (zero retention), no stored customer payloads exist to extract or erase after a call completes. Processor assists Controller with data-subject requests and DPIAs where applicable, notifies Controller of any personal-data breach without undue delay and within 48 hours of awareness, and permits reasonable audits/inspections upon 14 days' written notice (or immediately for specific cause).</p>
+        <p style="margin-top:8px"><strong>4.6 Return &amp; Deletion on Termination (Art. 28(3)(g)):</strong> Uploaded images and CSV rows are deleted instantaneously after each request. Upon subscription closure, operational account metadata is deleted within 30 days except statutory tax/accounting records.</p>
       </div>
       <div>
-        <h2>5. Governing Law</h2>
+        <h2>5. Governing Law &amp; Jurisdiction</h2>
         <p>German law applies, excluding the UN Convention on Contracts for the International Sale of Goods (CISG). Exclusive place of jurisdiction for merchants is Passau, Germany.</p>
       </div>
     </div>

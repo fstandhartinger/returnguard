@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import os
+import hmac
 import sqlite3
 import threading
 import time
@@ -13,17 +13,18 @@ from fastapi import Request
 
 
 class MetricsAndRateLimiter:
-    """Zero-PII daily aggregate funnel counters + in-memory sliding-window rate limiter."""
+    """Zero-PII daily aggregate funnel counters, subscription quota metering, and IP rate limiting."""
 
-    def __init__(self, data_dir: str) -> None:
+    def __init__(self, data_dir: str, test_secret: str = "") -> None:
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._test_secret = test_secret.strip()
         base = Path(data_dir)
         try:
             base.mkdir(parents=True, exist_ok=True)
             db_path = base / "metrics.sqlite"
         except OSError:
-            db_path = Path("/tmp/returnguard-metrics.sqlite")
+            db_path = Path("/tmp/damagegate-metrics.sqlite")
         self._db_path = str(db_path)
         self._init_db()
 
@@ -42,20 +43,34 @@ class MetricsAndRateLimiter:
                     )
                     """
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS subscription_usage (
+                        subscription_id TEXT NOT NULL,
+                        month TEXT NOT NULL,
+                        checks_used INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (subscription_id, month)
+                    )
+                    """
+                )
                 conn.commit()
             finally:
                 conn.close()
 
-    @staticmethod
-    def is_internal_test(request: Request) -> bool:
-        if request.query_params.get("test") in ("1", "true", "yes"):
-            return True
-        if request.headers.get("X-RG-Internal-Test") in ("1", "true", "yes"):
-            return True
-        if request.cookies.get("rg_internal") == "1":
+    def has_valid_test_secret(self, request: Request) -> bool:
+        if not self._test_secret:
+            return False
+        provided = (request.headers.get("X-DG-Test-Secret") or request.headers.get("X-RG-Test-Secret") or "").strip()
+        if not provided:
+            return False
+        return hmac.compare_digest(provided, self._test_secret)
+
+    def is_internal_analytics_excluded(self, request: Request) -> bool:
+        """Excludes internal QA from analytics ONLY — never bypasses rate limits without secret."""
+        if self.has_valid_test_secret(request):
             return True
         ua = (request.headers.get("user-agent") or "").lower()
-        if any(tok in ua for tok in ("playwright", "headlesschrome", "returnguard-e2e", "pytest")):
+        if any(tok in ua for tok in ("playwright", "headlesschrome", "pytest", "curl/", "damagegate-e2e")):
             return True
         return False
 
@@ -70,7 +85,7 @@ class MetricsAndRateLimiter:
         return request.client.host if request.client else "unknown"
 
     def record(self, request: Request, event: str, route: str = "/") -> None:
-        if self.is_internal_test(request):
+        if self.is_internal_analytics_excluded(request):
             return
         day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         safe_event = event[:48]
@@ -91,13 +106,12 @@ class MetricsAndRateLimiter:
                 conn.close()
 
     def check_rate_limit(self, request: Request, bucket: str, limit: int, window_seconds: int = 86400) -> tuple[bool, int, int]:
-        """Returns (allowed, remaining, retry_after_seconds)."""
-        # Allow explicit rate-limit test key so automated QA can verify 429 cleanly without polluting real visitors
-        test_rl_key = request.headers.get("X-RG-RateLimit-Bucket")
-        if test_rl_key:
+        """Returns (allowed, remaining, retry_after_seconds). Only valid secret can bypass or isolate test buckets."""
+        if self.has_valid_test_secret(request):
+            test_rl_key = (request.headers.get("X-DG-RateLimit-Bucket") or request.headers.get("X-RG-RateLimit-Bucket") or "").strip()
+            if not test_rl_key:
+                return True, limit, 0
             key = f"{bucket}:test:{test_rl_key}"
-        elif self.is_internal_test(request):
-            return True, limit, 0
         else:
             key = f"{bucket}:{self.client_ip(request)}"
 
@@ -115,7 +129,7 @@ class MetricsAndRateLimiter:
             return True, remaining, 0
 
     def remaining_for(self, request: Request, bucket: str, limit: int, window_seconds: int = 86400) -> int:
-        if self.is_internal_test(request):
+        if self.has_valid_test_secret(request):
             return limit
         key = f"{bucket}:{self.client_ip(request)}"
         now = time.time()
@@ -125,6 +139,101 @@ class MetricsAndRateLimiter:
             while q and q[0] < cutoff:
                 q.popleft()
             return max(0, limit - len(q))
+
+    # Monthly paid subscription quota enforcement (M2)
+    @staticmethod
+    def _current_month() -> str:
+        return datetime.now(timezone.utc).strftime("%Y-%m")
+
+    def get_subscription_usage(self, subscription_id: str, limit: int) -> dict[str, Any]:
+        month = self._current_month()
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                row = conn.execute(
+                    "SELECT checks_used FROM subscription_usage WHERE subscription_id = ? AND month = ?",
+                    (subscription_id, month),
+                ).fetchone()
+                used = int(row[0]) if row else 0
+            finally:
+                conn.close()
+        return {
+            "month": month,
+            "used": used,
+            "limit": limit,
+            "remaining": max(0, limit - used),
+        }
+
+    def consume_subscription_quota(self, subscription_id: str, limit: int, units: int) -> tuple[bool, dict[str, Any]]:
+        """Atomically checks and reserves monthly check units for a paid subscription."""
+        month = self._current_month()
+        units = max(0, int(units))
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT checks_used FROM subscription_usage WHERE subscription_id = ? AND month = ?",
+                    (subscription_id, month),
+                ).fetchone()
+                used = int(row[0]) if row else 0
+                if used + units > limit:
+                    conn.rollback()
+                    return False, {
+                        "month": month,
+                        "used": used,
+                        "limit": limit,
+                        "remaining": max(0, limit - used),
+                        "requested": units,
+                    }
+                new_used = used + units
+                conn.execute(
+                    """
+                    INSERT INTO subscription_usage (subscription_id, month, checks_used)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(subscription_id, month) DO UPDATE SET checks_used = ?
+                    """,
+                    (subscription_id, month, new_used, new_used),
+                )
+                conn.commit()
+                return True, {
+                    "month": month,
+                    "used": new_used,
+                    "limit": limit,
+                    "remaining": max(0, limit - new_used),
+                }
+            finally:
+                conn.close()
+
+    def refund_subscription_quota(self, subscription_id: str, units: int) -> None:
+        """Releases reserved units if upstream inference fails."""
+        month = self._current_month()
+        units = max(0, int(units))
+        if units == 0:
+            return
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                conn.execute(
+                    """
+                    UPDATE subscription_usage
+                    SET checks_used = MAX(0, checks_used - ?)
+                    WHERE subscription_id = ? AND month = ?
+                    """,
+                    (units, subscription_id, month),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def reset(self) -> None:
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                conn.execute("DELETE FROM funnel_daily")
+                conn.commit()
+            finally:
+                conn.close()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:

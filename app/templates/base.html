@@ -8,7 +8,7 @@
   <link rel="canonical" href="{{ canonical_url }}">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <meta property="og:type" content="{{ og_type }}">
-  <meta property="og:site_name" content="ReturnGuard">
+  <meta property="og:site_name" content="DamageGate">
   <meta property="og:title" content="{{ meta_title }}">
   <meta property="og:description" content="{{ meta_description }}">
   <meta property="og:url" content="{{ canonical_url }}">
@@ -23,26 +23,35 @@
 <body>
   <header class="site-header">
     <div class="container header-inner">
-      <a href="/" class="brand-logo" aria-label="ReturnGuard home">
-        <img src="/static/favicon.svg" alt="ReturnGuard shield icon" width="30" height="30">
-        <span>ReturnGuard</span>
+      <a href="/" class="brand-logo" aria-label="DamageGate home">
+        <img src="/static/favicon.svg" alt="DamageGate shield icon" width="28" height="28">
+        <span>DamageGate</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="/#demo" class="{{ 'active' if page_path == '/' else '' }}">Live Demo</a>
-        <a href="/shopify-return-damage-photo-verification" class="{{ 'active' if page_path == '/shopify-return-damage-photo-verification' else '' }}">Damage Photo Gate</a>
-        <a href="/returngo-loop-addon" class="{{ 'active' if page_path == '/returngo-loop-addon' else '' }}">ReturnGO &amp; Loop Add-On</a>
-        <a href="/ecommerce-return-reason-audit" class="{{ 'active' if page_path == '/ecommerce-return-reason-audit' else '' }}">SKU Reason Audit</a>
-        <a href="/return-fraud-check-calculator" class="{{ 'active' if page_path == '/return-fraud-check-calculator' else '' }}">ROI Calculator</a>
+        <a href="/shopify-return-damage-photo-verification" class="{{ 'active' if page_path == '/shopify-return-damage-photo-verification' else '' }}">Photo Gate</a>
+        <a href="/returngo-loop-addon" class="{{ 'active' if page_path == '/returngo-loop-addon' else '' }}">Portal Add-On</a>
+        <a href="/ecommerce-return-reason-audit" class="{{ 'active' if page_path == '/ecommerce-return-reason-audit' else '' }}">SKU Audit</a>
+        <a href="/return-fraud-check-calculator" class="{{ 'active' if page_path == '/return-fraud-check-calculator' else '' }}">ROI Calc</a>
         <a href="/#pricing">Pricing</a>
       </nav>
       <div class="header-cta">
-        <a href="/#demo" class="btn btn-outline btn-sm">Free Live Check</a>
+        <a href="/#demo" class="btn btn-outline btn-sm">Free Check</a>
         <form method="post" action="/api/checkout" style="margin:0">
           <input type="hidden" name="plan" value="starter_49">
           <button type="submit" class="btn btn-primary btn-sm">Start €49/mo</button>
         </form>
       </div>
     </div>
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="/#demo" class="{{ 'active' if page_path == '/' else '' }}">Live Demo</a>
+      <a href="/shopify-return-damage-photo-verification" class="{{ 'active' if page_path == '/shopify-return-damage-photo-verification' else '' }}">Photo Gate</a>
+      <a href="/returngo-loop-addon" class="{{ 'active' if page_path == '/returngo-loop-addon' else '' }}">Portal Add-On</a>
+      <a href="/ecommerce-return-reason-audit" class="{{ 'active' if page_path == '/ecommerce-return-reason-audit' else '' }}">SKU Audit</a>
+      <a href="/return-fraud-check-calculator" class="{{ 'active' if page_path == '/return-fraud-check-calculator' else '' }}">ROI Calc</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="/manage">Manage Plan</a>
+    </nav>
   </header>
 
   <main>
@@ -53,10 +62,10 @@
     <div class="container">
       <div class="footer-grid">
         <div>
-          <h4>ReturnGuard</h4>
+          <h4>DamageGate</h4>
           <p style="margin:0 0 10px;line-height:1.55">
             Lightweight EU-TEE Damage Photo Gate &amp; Return-Reason SKU Audit for Shopify brands and 3PLs.
-            Powered by attested European <code style="color:#6ee7b7">reax-1.5</code> Jev-compatible inference with zero image or CSV retention.
+            Powered by attested European <code style="color:#6ee7b7">reax-1.5</code> Jev-compatible inference with zero image or CSV storage.
           </p>
           <p style="margin:0;font-size:0.8rem;color:#64748b">
             Advisory routing only. Final consumer return denials always remain human-reviewed.
@@ -78,6 +87,7 @@
             <li><a href="/#csv-demo">Free Returns CSV Audit</a></li>
             <li><a href="/#webhooks">Webhook Recipes</a></li>
             <li><a href="/#pricing">Pricing (€49 / €129)</a></li>
+            <li><a href="/manage">Manage Subscription &amp; Quota</a></li>
           </ul>
         </div>
         <div>
@@ -85,14 +95,14 @@
           <ul>
             <li><a href="/impressum">Impressum (Legal Notice)</a></li>
             <li><a href="/privacy">Privacy Policy &amp; Zero Retention</a></li>
-            <li><a href="/terms">Terms of Service &amp; GDPR DPA (AVV)</a></li>
+            <li><a href="/terms">Terms of Service &amp; GDPR Art. 28 DPA</a></li>
             <li><a href="mailto:info@productivity-boost.com">info@productivity-boost.com</a></li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 ReturnGuard — a service of productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG, Passau, Germany · VAT ID DE296812612</span>
-        <span>EU-TEE Only · Zero Photo Retention · Human-in-the-Loop</span>
+        <span>© 2026 DamageGate — a service of productivity-boost.com Betriebs UG (haftungsbeschränkt) &amp; Co. KG, Passau, Germany · VAT ID DE296812612</span>
+        <span>EU-TEE Only · Zero Photo Storage · Human-in-the-Loop</span>
       </div>
     </div>
   </footer>
