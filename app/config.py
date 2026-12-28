@@ -21,6 +21,7 @@ class Settings:
     app_secret: str = os.getenv("APP_SECRET", "").strip()
     stats_token: str = os.getenv("STATS_TOKEN", "").strip()
     data_dir: str = os.getenv("DATA_DIR", "/srv/data").strip()
+    database_url: str = os.getenv("DATABASE_URL", "").strip()  # Postgres in production; empty = local SQLite in data_dir
     git_sha: str = os.getenv("GIT_SHA", "dev").strip()
     free_photo_limit_per_day: int = int(os.getenv("FREE_PHOTO_LIMIT_PER_DAY", "3"))
     free_csv_limit_per_day: int = int(os.getenv("FREE_CSV_LIMIT_PER_DAY", "3"))

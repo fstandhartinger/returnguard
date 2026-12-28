@@ -37,7 +37,7 @@ STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
 
 settings = get_settings()
-metrics = MetricsAndRateLimiter(settings.data_dir, test_secret=settings.stats_token, hash_salt=settings.app_secret)
+metrics = MetricsAndRateLimiter(settings.data_dir, test_secret=settings.stats_token, hash_salt=settings.app_secret, database_url=settings.database_url)
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 app = FastAPI(
@@ -127,6 +127,7 @@ async def healthz() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "damagegate",
+        "storage": "postgres" if metrics.is_pg else "sqlite",
         "model": settings.dm_model,
         "region": settings.dm_region,
         "dm_api_configured": bool(settings.dm_api_key),
