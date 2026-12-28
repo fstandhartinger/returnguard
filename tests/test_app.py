@@ -57,8 +57,8 @@ def test_html_404_page():
         ("/return-fraud-check-calculator", "ROI Calculator"),
         ("/manage", "Manage Your DamageGate Subscription"),
         ("/impressum", "DE296812612"),
-        ("/privacy", "Hetzner Online GmbH"),
-        ("/terms", "Art. 28(3) GDPR"),
+        ("/privacy", "MVK Data"),
+        ("/terms", "MVK Data"),
     ],
 )
 def test_ssr_routes_seo_and_security_headers(path: str, expected_snippet: str):
@@ -254,3 +254,77 @@ def test_paid_webhook_json_and_quota_enforcement_m1_m2():
         )
         assert r3.status_code == 429
         assert r3.json()["error"]["code"] == "monthly_quota_exceeded"
+
+
+def test_auto_approve_max_eur_zero_and_bounds_r2_2():
+    fake_sub = {
+        "subscription_id": "sub_unit_ceil_1",
+        "customer_id": "cus_unit_c1",
+        "status": "active",
+        "plan": "starter_49",
+        "plan_name": "DamageGate Starter",
+        "checks_per_month": 50,
+        "max_csv_batch_rows": 250,
+    }
+    fake_dm_resp = (
+        {
+            "id": "dec_c",
+            "model": "reax-1.5",
+            "tier": "eu",
+            "answers": {
+                "damage_consistent": {"type": "noul", "probability": 0.96},
+                "photo_usable": {"type": "noul", "probability": 0.96},
+                "routing_action": {"type": "choice", "choice": "auto_approve_low_value", "confidence": 0.96},
+            },
+            "usage": {"input_tokens": 600, "output_tokens": 0, "decisions": 3},
+        },
+        {"request_id": "dec_c", "region": "eu", "execution_region": "eu-fin", "model": "reax-1.5", "gateway_latency_ms": "120"},
+        130,
+    )
+    img_bytes = _make_test_jpeg()
+    with (
+        patch("app.main.verify_api_token", return_value=fake_sub),
+        patch("app.main.fetch_photo_from_url", new=AsyncMock(return_value=img_bytes)),
+        patch("app.dm_client._post_dm", new=AsyncMock(return_value=fake_dm_resp)),
+    ):
+        # 0 and "0" MUST disable auto-approval
+        for zero_val in (0, "0"):
+            r = client.post(
+                "/api/v1/webhook/return-photo",
+                headers={"Authorization": "Bearer dg_live_test"},
+                json={"photo_url": "https://cdn.example.com/mug.jpg", "item_value_eur": 15.0, "auto_approve_max_eur": zero_val},
+            )
+            assert r.status_code == 200
+            d = r.json()
+            assert d["decision"]["final_action"] == "human_review"
+            assert d["deterministic_rules"]["high_value_threshold_eur"] == 0.0
+            assert d["deterministic_rules"]["high_value_guard_triggered"] is True
+
+        # Invalid or out-of-range values MUST return 400
+        for bad_val in (-5, "abc", 1000, "1000"):
+            r = client.post(
+                "/api/v1/webhook/return-photo",
+                headers={"Authorization": "Bearer dg_live_test"},
+                json={"photo_url": "https://cdn.example.com/mug.jpg", "item_value_eur": 15.0, "auto_approve_max_eur": bad_val},
+            )
+            assert r.status_code == 400
+            assert r.json()["error"]["code"] == "invalid_auto_approve_max_eur"
+
+
+def test_sqlite_rate_limit_shared_across_workers_r2_1(tmp_path):
+    from starlette.requests import Request as StarletteRequest
+    from app.metrics import MetricsAndRateLimiter
+
+    w1 = MetricsAndRateLimiter(str(tmp_path), test_secret="s", hash_salt="salt")
+    w2 = MetricsAndRateLimiter(str(tmp_path), test_secret="s", hash_salt="salt")
+    req = StarletteRequest({"type": "http", "headers": [(b"x-forwarded-for", b"198.51.100.42")], "query_string": b""})
+
+    results = [
+        w1.check_rate_limit(req, "photo_demo", 3)[0],
+        w2.check_rate_limit(req, "photo_demo", 3)[0],
+        w1.check_rate_limit(req, "photo_demo", 3)[0],
+        w2.check_rate_limit(req, "photo_demo", 3)[0],
+        w1.check_rate_limit(req, "photo_demo", 3)[0],
+    ]
+    assert results == [True, True, True, False, False]
+

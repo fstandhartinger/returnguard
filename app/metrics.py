@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import sqlite3
 import threading
 import time
-from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -13,12 +13,12 @@ from fastapi import Request
 
 
 class MetricsAndRateLimiter:
-    """Zero-PII daily aggregate funnel counters, subscription quota metering, and IP rate limiting."""
+    """Zero-PII daily aggregate funnel counters, subscription quota metering, and multi-worker SQLite rate limiting."""
 
-    def __init__(self, data_dir: str, test_secret: str = "") -> None:
+    def __init__(self, data_dir: str, test_secret: str = "", hash_salt: str = "damagegate-rl") -> None:
         self._lock = threading.Lock()
-        self._buckets: dict[str, deque[float]] = defaultdict(deque)
         self._test_secret = test_secret.strip()
+        self._hash_salt = (hash_salt or "damagegate-rl").encode("utf-8")
         base = Path(data_dir)
         try:
             base.mkdir(parents=True, exist_ok=True)
@@ -28,9 +28,14 @@ class MetricsAndRateLimiter:
         self._db_path = str(db_path)
         self._init_db()
 
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=10.0)
+        conn.execute("PRAGMA journal_mode=WAL")
+        return conn
+
     def _init_db(self) -> None:
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 conn.execute(
                     """
@@ -53,6 +58,16 @@ class MetricsAndRateLimiter:
                     )
                     """
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS rate_limits (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        bucket_key TEXT NOT NULL,
+                        ts REAL NOT NULL
+                    )
+                    """
+                )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_rl_key_ts ON rate_limits (bucket_key, ts)")
                 conn.commit()
             finally:
                 conn.close()
@@ -84,6 +99,11 @@ class MetricsAndRateLimiter:
             return xri.strip()
         return request.client.host if request.client else "unknown"
 
+    def _hashed_bucket_key(self, bucket: str, raw_id: str) -> str:
+        # Store only salted HMAC hash on disk — zero raw IPs written to SQLite (R2-1)
+        digest = hmac.new(self._hash_salt, f"{bucket}:{raw_id}".encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+        return f"{bucket}:{digest}"
+
     def record(self, request: Request, event: str, route: str = "/") -> None:
         if self.is_internal_analytics_excluded(request):
             return
@@ -91,7 +111,7 @@ class MetricsAndRateLimiter:
         safe_event = event[:48]
         safe_route = route[:120]
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 conn.execute(
                     """
@@ -105,42 +125,69 @@ class MetricsAndRateLimiter:
             finally:
                 conn.close()
 
-    def check_rate_limit(self, request: Request, bucket: str, limit: int, window_seconds: int = 86400) -> tuple[bool, int, int]:
-        """Returns (allowed, remaining, retry_after_seconds). Only valid secret can bypass or isolate test buckets."""
+    def check_rate_limit(self, request: Request, bucket: str, limit: int, window_seconds: int = 86400) -> tuple[bool, int, int, int | None]:
+        """Atomic multi-worker SQLite rate limit. Returns (allowed, remaining, retry_after_seconds, row_id_for_refund)."""
         if self.has_valid_test_secret(request):
             test_rl_key = (request.headers.get("X-DG-RateLimit-Bucket") or request.headers.get("X-RG-RateLimit-Bucket") or "").strip()
             if not test_rl_key:
-                return True, limit, 0
-            key = f"{bucket}:test:{test_rl_key}"
+                return True, limit, 0, None
+            key = self._hashed_bucket_key(bucket, f"test:{test_rl_key}")
         else:
-            key = f"{bucket}:{self.client_ip(request)}"
+            key = self._hashed_bucket_key(bucket, self.client_ip(request))
 
         now = time.time()
         cutoff = now - window_seconds
         with self._lock:
-            q = self._buckets[key]
-            while q and q[0] < cutoff:
-                q.popleft()
-            if len(q) >= limit:
-                retry_after = max(60, int(q[0] + window_seconds - now))
-                return False, 0, retry_after
-            q.append(now)
-            remaining = max(0, limit - len(q))
-            return True, remaining, 0
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("DELETE FROM rate_limits WHERE bucket_key = ? AND ts < ?", (key, cutoff))
+                rows = conn.execute(
+                    "SELECT ts FROM rate_limits WHERE bucket_key = ? ORDER BY ts ASC",
+                    (key,),
+                ).fetchall()
+                if len(rows) >= limit:
+                    oldest = float(rows[0][0])
+                    retry_after = max(60, int(oldest + window_seconds - now))
+                    conn.commit()
+                    return False, 0, retry_after, None
+                cur = conn.execute("INSERT INTO rate_limits (bucket_key, ts) VALUES (?, ?)", (key, now))
+                row_id = int(cur.lastrowid)
+                remaining = max(0, limit - (len(rows) + 1))
+                conn.commit()
+                return True, remaining, 0, row_id
+            finally:
+                conn.close()
+
+    def refund_rate_limit(self, row_id: int | None) -> None:
+        """Releases a free-tier check slot if input validation or upstream inference fails (Minor 6)."""
+        if row_id is None:
+            return
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM rate_limits WHERE id = ?", (row_id,))
+                conn.commit()
+            finally:
+                conn.close()
 
     def remaining_for(self, request: Request, bucket: str, limit: int, window_seconds: int = 86400) -> int:
         if self.has_valid_test_secret(request):
             return limit
-        key = f"{bucket}:{self.client_ip(request)}"
-        now = time.time()
-        cutoff = now - window_seconds
+        key = self._hashed_bucket_key(bucket, self.client_ip(request))
+        cutoff = time.time() - window_seconds
         with self._lock:
-            q = self._buckets[key]
-            while q and q[0] < cutoff:
-                q.popleft()
-            return max(0, limit - len(q))
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM rate_limits WHERE bucket_key = ? AND ts >= ?",
+                    (key, cutoff),
+                ).fetchone()
+                used = int(row[0]) if row else 0
+                return max(0, limit - used)
+            finally:
+                conn.close()
 
-    # Monthly paid subscription quota enforcement (M2)
     @staticmethod
     def _current_month() -> str:
         return datetime.now(timezone.utc).strftime("%Y-%m")
@@ -148,7 +195,7 @@ class MetricsAndRateLimiter:
     def get_subscription_usage(self, subscription_id: str, limit: int) -> dict[str, Any]:
         month = self._current_month()
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 row = conn.execute(
                     "SELECT checks_used FROM subscription_usage WHERE subscription_id = ? AND month = ?",
@@ -165,11 +212,10 @@ class MetricsAndRateLimiter:
         }
 
     def consume_subscription_quota(self, subscription_id: str, limit: int, units: int) -> tuple[bool, dict[str, Any]]:
-        """Atomically checks and reserves monthly check units for a paid subscription."""
         month = self._current_month()
         units = max(0, int(units))
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
@@ -206,13 +252,12 @@ class MetricsAndRateLimiter:
                 conn.close()
 
     def refund_subscription_quota(self, subscription_id: str, units: int) -> None:
-        """Releases reserved units if upstream inference fails."""
         month = self._current_month()
         units = max(0, int(units))
         if units == 0:
             return
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 conn.execute(
                     """
@@ -228,7 +273,7 @@ class MetricsAndRateLimiter:
 
     def reset(self) -> None:
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 conn.execute("DELETE FROM funnel_daily")
                 conn.commit()
@@ -237,7 +282,7 @@ class MetricsAndRateLimiter:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            conn = sqlite3.connect(self._db_path)
+            conn = self._connect()
             try:
                 cur = conn.execute(
                     "SELECT day, event, route, count FROM funnel_daily ORDER BY day DESC, event ASC, route ASC LIMIT 200"

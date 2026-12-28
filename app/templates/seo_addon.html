@@ -74,10 +74,10 @@
             <td>Pro tier (published <a href="https://returngo.ai/pricing/" target="_blank" rel="noopener">returngo.ai/pricing</a> — API &amp; webhooks start on Pro; Premium $147 users pair via CSV export)</td>
           </tr>
           <tr>
-            <td>Loop Returns Advanced</td>
+            <td>Loop Returns</td>
             <td>From $340 / mo</td>
             <td>From $4,080 / yr</td>
-            <td>Advanced portal tier (published <a href="https://www.loopreturns.com/pricing/" target="_blank" rel="noopener">loopreturns.com/pricing</a>)</td>
+            <td>Returns portal tier (published <a href="https://www.loopreturns.com/pricing/" target="_blank" rel="noopener">loopreturns.com/pricing</a>)</td>
           </tr>
           <tr>
             <td>Claimlane Core</td>
@@ -87,9 +87,9 @@
           </tr>
           <tr>
             <td>Gorgias AI automation</td>
-            <td>$0.85–$1.00 / resolution</td>
+            <td>$0.85–$1.00 / automated interaction</td>
             <td>$10,200–$12,000 / yr at 1k/mo</td>
-            <td>Per-resolution pricing (published <a href="https://www.gorgias.com/pricing" target="_blank" rel="noopener">gorgias.com/pricing</a>)</td>
+            <td>Per-interaction pricing (published <a href="https://www.gorgias.com/pricing" target="_blank" rel="noopener">gorgias.com/pricing</a>)</td>
           </tr>
         </tbody>
       </table>
@@ -100,16 +100,16 @@
 <section class="section section-alt">
   <div class="container">
     <div class="section-head">
-      <h2>Tested Integration Paths</h2>
+      <h2>Portal &amp; Helpdesk Integration Paths</h2>
     </div>
     <div class="cards-3">
       <div class="card">
         <h3>Shopify Flow &amp; Gorgias (JSON Webhook)</h3>
-        <p>Send a standard JSON POST with <code>photo_url</code> (HTTPS) to <code>POST /api/v1/webhook/return-photo</code>. Use the returned <code>decision.recommended_tag</code> (<code>dg:auto-approve</code>, <code>dg:reshoot</code>, or <code>dg:human-review</code>) directly in your tagging rule.</p>
+        <p>Send a standard JSON POST with <code>photo_url</code> (HTTPS) to <code>POST /api/v1/webhook/return-photo</code> (supports <code>auto_approve_max_eur</code> 0–500). Use the returned <code>decision.recommended_tag</code> (<code>dg:auto-approve</code>, <code>dg:reshoot</code>, or <code>dg:human-review</code>) directly in your tagging rule.</p>
       </div>
       <div class="card">
         <h3>ReturnGO Premium &amp; Loop CSV Exports</h3>
-        <p>On ReturnGO Premium ($147) or Loop Starter where portal webhooks are locked behind higher tiers, export your weekly returns CSV and upload it to DamageGate to expose hidden SKU defects and fee-avoidance clusters immediately.</p>
+        <p>Export your weekly returns CSV from ReturnGO Premium ($147, where ReturnGO lists API &amp; webhooks on Pro) or Loop Returns and upload it to DamageGate to expose hidden SKU defects and fee-avoidance clusters immediately.</p>
       </div>
       <div class="card">
         <h3>AfterShip &amp; 3PL Batch API</h3>

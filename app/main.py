@@ -25,6 +25,7 @@ from app.dm_client import (
     analyze_damage_photo,
     audit_returns_csv,
     fetch_photo_from_url,
+    parse_auto_approve_max_eur,
     parse_optional_eur_value,
     parse_returns_csv,
 )
@@ -36,7 +37,7 @@ STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
 
 settings = get_settings()
-metrics = MetricsAndRateLimiter(settings.data_dir, test_secret=settings.stats_token)
+metrics = MetricsAndRateLimiter(settings.data_dir, test_secret=settings.stats_token, hash_salt=settings.app_secret)
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 app = FastAPI(
@@ -304,7 +305,7 @@ async def api_demo_photo(
     item_value_eur: str = Form(default=""),
     photo: UploadFile | None = File(default=None),
 ) -> JSONResponse:
-    allowed, remaining, retry_after = metrics.check_rate_limit(
+    allowed, remaining, retry_after, rl_row_id = metrics.check_rate_limit(
         request, "photo_demo", settings.free_photo_limit_per_day
     )
     if not allowed:
@@ -327,11 +328,11 @@ async def api_demo_photo(
     image_bytes: bytes = b""
     if photo is not None and photo.filename:
         image_bytes = await photo.read(6 * 1024 * 1024 + 1)
-        # M7: If custom upload has empty/NaN/non-positive item_value_eur, parsed_val stays None -> forces human_review!
     elif sample_id in SAMPLE_PHOTOS:
         sample = SAMPLE_PHOTOS[sample_id]
         sample_path = STATIC_DIR / "samples" / sample["filename"]
         if not sample_path.exists():
+            metrics.refund_rate_limit(rl_row_id)
             raise HTTPException(status_code=500, detail="Sample photo missing.")
         image_bytes = sample_path.read_bytes()
         sku_code = sku_code or sample["sku_code"]
@@ -340,13 +341,11 @@ async def api_demo_photo(
         customer_note = customer_note or sample["customer_note"]
         if not raw_val_supplied:
             parsed_val = sample["item_value_eur"]
-        # Note: if caller explicitly passed item_value_eur="" (empty) or "nan", wait:
-        # In HTML form, empty input sends "". If caller explicitly sent non-finite "nan", raw_val_supplied=True & parsed_val=None -> human_review!
-        # Wait: if caller explicitly sent item_value_eur="" via curl on a sample, let's check if form field was present!
         form_data = await request.form()
         if "item_value_eur" in form_data and not str(form_data.get("item_value_eur") or "").strip():
             parsed_val = None
     else:
+        metrics.refund_rate_limit(rl_row_id)
         return JSONResponse(
             status_code=400,
             content={"error": {"code": "missing_photo", "message": "Upload a JPEG/PNG/WebP photo or choose one of the 1-click sample scenarios."}},
@@ -366,9 +365,16 @@ async def api_demo_photo(
             item_value_eur=parsed_val,
         )
     except LiveAPIError as exc:
+        metrics.refund_rate_limit(rl_row_id)
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message, "retryable": exc.retryable}},
+        )
+    except Exception:
+        metrics.refund_rate_limit(rl_row_id)
+        return JSONResponse(
+            status_code=500,
+            content={"error": {"code": "internal_error", "message": "Unexpected error while screening photo. Please retry."}},
         )
     finally:
         del image_bytes
@@ -388,7 +394,7 @@ async def api_demo_csv(
     csv_text: str = Form(default=""),
     csv_file: UploadFile | None = File(default=None),
 ) -> JSONResponse:
-    allowed, remaining, retry_after = metrics.check_rate_limit(
+    allowed, remaining, retry_after, rl_row_id = metrics.check_rate_limit(
         request, "csv_demo", settings.free_csv_limit_per_day
     )
     if not allowed:
@@ -409,6 +415,7 @@ async def api_demo_csv(
     if csv_file is not None and csv_file.filename:
         raw_bytes = await csv_file.read(2 * 1024 * 1024 + 1)
         if len(raw_bytes) > 2 * 1024 * 1024:
+            metrics.refund_rate_limit(rl_row_id)
             return JSONResponse(status_code=413, content={"error": {"code": "payload_too_large", "message": "CSV file exceeds 2 MiB limit."}})
         try:
             raw_csv = raw_bytes.decode("utf-8-sig")
@@ -419,6 +426,7 @@ async def api_demo_csv(
     elif use_sample in ("1", "true", "yes"):
         raw_csv = SAMPLE_RETURNS_CSV
     else:
+        metrics.refund_rate_limit(rl_row_id)
         return JSONResponse(
             status_code=400,
             content={"error": {"code": "empty_csv", "message": "Upload a CSV export, paste CSV rows, or click 'Load & Audit Sample CSV'."}},
@@ -432,9 +440,16 @@ async def api_demo_csv(
             reject_over_limit=False,
         )
     except LiveAPIError as exc:
+        metrics.refund_rate_limit(rl_row_id)
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message, "retryable": exc.retryable}},
+        )
+    except Exception:
+        metrics.refund_rate_limit(rl_row_id)
+        return JSONResponse(
+            status_code=500,
+            content={"error": {"code": "internal_error", "message": "Unexpected error while auditing CSV. Please retry."}},
         )
 
     metrics.record(request, "csv_demo_run", "sample" if use_sample else "upload")
@@ -547,7 +562,7 @@ async def webhook_return_photo(request: Request) -> JSONResponse:
             claimed_reason = str(body.get("claimed_reason") or "Arrived damaged")
             customer_note = str(body.get("customer_note") or "")
             item_value_eur = parse_optional_eur_value(body.get("item_value_eur"))
-            auto_approve_max_eur = parse_optional_eur_value(body.get("auto_approve_max_eur"))
+            auto_approve_max_eur = parse_auto_approve_max_eur(body.get("auto_approve_max_eur"))
             if body.get("photo_url"):
                 image_bytes = await fetch_photo_from_url(str(body["photo_url"]))
             elif body.get("photo_base64"):
@@ -567,7 +582,7 @@ async def webhook_return_photo(request: Request) -> JSONResponse:
             claimed_reason = str(form.get("claimed_reason") or "Arrived damaged")
             customer_note = str(form.get("customer_note") or "")
             item_value_eur = parse_optional_eur_value(form.get("item_value_eur"))
-            auto_approve_max_eur = parse_optional_eur_value(form.get("auto_approve_max_eur"))
+            auto_approve_max_eur = parse_auto_approve_max_eur(form.get("auto_approve_max_eur"))
             photo_field = form.get("photo")
             photo_url_field = str(form.get("photo_url") or "").strip()
             if hasattr(photo_field, "read"):
@@ -609,6 +624,9 @@ async def webhook_return_photo(request: Request) -> JSONResponse:
     except LiveAPIError as exc:
         metrics.refund_subscription_quota(sub["subscription_id"], 1)
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
+    except Exception:
+        metrics.refund_subscription_quota(sub["subscription_id"], 1)
+        return JSONResponse(status_code=500, content={"error": {"code": "internal_error", "message": "Unexpected error while screening photo."}})
     finally:
         del image_bytes
 
@@ -674,6 +692,9 @@ async def webhook_return_csv(request: Request) -> JSONResponse:
     except LiveAPIError as exc:
         metrics.refund_subscription_quota(sub["subscription_id"], billable_units)
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}})
+    except Exception:
+        metrics.refund_subscription_quota(sub["subscription_id"], billable_units)
+        return JSONResponse(status_code=500, content={"error": {"code": "internal_error", "message": "Unexpected error while auditing CSV."}})
 
     result["subscription_plan"] = sub["plan"]
     result["quota"] = quota_info

@@ -45,7 +45,7 @@ Response excerpt:
 }
 ```
 
-Use `decision.recommended_tag` (`dg:auto-approve`, `dg:reshoot`, or `dg:human-review`) directly in your Shopify Flow order/return tagging action or Gorgias ticket tagging rule.
+Use `decision.recommended_tag` (`dg:auto-approve`, `dg:reshoot`, or `dg:human-review`) directly in your Shopify Flow order/return tagging action or Gorgias ticket tagging rule. `auto_approve_max_eur` accepts `0`–`500` (default `80`; pass `0` to disable auto-approval completely; out-of-range values return HTTP `400`).
 
 ## 2. Returns CSV Batch Audit (ReturnGO Premium/Pro, Loop, AfterShip, Shopify Admin)
 ```bash

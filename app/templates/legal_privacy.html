@@ -24,6 +24,7 @@
           <li><strong>UpCloud Oy</strong> (Helsinki, Finland; EU sites FI-HEL1/2, SE-STO1, DK-CPH1, DE-FRA1, NL-AMS1, PL-WAW1, ES-MAD1) — On-demand EU GPU inference nodes (Art. 28 GDPR DPA).</li>
           <li><strong>BESTCONNECT CIURUŚ JANUSZ / GPU Server Hub</strong> (4DataCenter Katowice, Poland, EU) — Dedicated bare-metal EU GPU inference nodes (Art. 28 GDPR DPA).</li>
           <li><strong>Verda Cloud Oy</strong> (Helsinki, Finland, EU) — EU GPU inference nodes (Art. 28 GDPR DPA).</li>
+          <li><strong>Markus Keinänen (trading as MVK Data)</strong> (Espoo, Finland, EU) — EU <code>reax-1.5</code> TEE GPU inference node (text since 18 Dec 2026; images under separate conditions per the live register; Art. 28 GDPR DPA).</li>
         </ul>
       </div>
       <div>
@@ -32,7 +33,7 @@
       </div>
       <div>
         <h2>4. Minimal Aggregate Funnel Counters &amp; Rate Limiting</h2>
-        <p>To protect the free live demo from abuse, DamageGate holds short-lived (24-hour) in-memory rate-limit timestamps keyed by IP address. Aggregate daily funnel counters (page views, demo runs, checkout starts) and per-subscription monthly check counters store zero customer images, zero CSV rows, and zero third-party tracking cookies. Web-server security logs containing IP addresses rotate within 14 days.</p>
+        <p>To protect the free live demo from abuse, DamageGate stores 24-hour rate-limit timestamps keyed exclusively by a salted HMAC-SHA256 hash (no raw IP addresses are written to the database). Aggregate daily funnel counters (page views, demo runs, checkout starts) and per-subscription monthly check counters store zero customer images, zero CSV rows, and zero third-party tracking cookies. Web-server security logs containing IP addresses rotate within 14 days.</p>
       </div>
       <div>
         <h2>5. Data Subject Rights (GDPR Arts. 15–22)</h2>

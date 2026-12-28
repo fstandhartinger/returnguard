@@ -365,7 +365,10 @@ code, pre {
   min-height: 340px;
   min-width: 0;
   max-width: 100%;
+  scroll-margin-top: 118px;
 }
+#csv-result-pane, #demo, #pricing, #webhooks { scroll-margin-top: 118px; }
+td .pill { border-radius: 7px; line-height: 1.25; }
 .result-empty {
   text-align: center;
   padding: 40px 16px;

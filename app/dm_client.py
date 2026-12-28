@@ -113,6 +113,30 @@ def parse_optional_eur_value(raw: Any) -> float | None:
     return round(val, 2)
 
 
+def parse_auto_approve_max_eur(raw: Any) -> float | None:
+    """R2-2: Strictly parses optional auto_approve_max_eur in [0, 500]. 0 disables auto-approval; invalid/out-of-range raises 400."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise LiveAPIError("auto_approve_max_eur must be a number between 0 and 500 (use 0 to disable auto-approval).", status_code=400, code="invalid_auto_approve_max_eur", retryable=False)
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return None
+        try:
+            val = float(s)
+        except ValueError as exc:
+            raise LiveAPIError("auto_approve_max_eur must be a number between 0 and 500 (use 0 to disable auto-approval).", status_code=400, code="invalid_auto_approve_max_eur", retryable=False) from exc
+    elif isinstance(raw, (int, float)):
+        val = float(raw)
+    else:
+        raise LiveAPIError("auto_approve_max_eur must be a number between 0 and 500 (use 0 to disable auto-approval).", status_code=400, code="invalid_auto_approve_max_eur", retryable=False)
+
+    if not math.isfinite(val) or val < 0.0 or val > 500.0:
+        raise LiveAPIError("auto_approve_max_eur must be between 0 and 500 EUR (use 0 to disable auto-approval).", status_code=400, code="invalid_auto_approve_max_eur", retryable=False)
+    return round(val, 2)
+
+
 def _compute_dhash(img: Image.Image, hash_size: int = 8) -> str:
     gray = img.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
     pixels = list(gray.getdata())
@@ -178,7 +202,7 @@ def _prepare_image_and_rules(image_bytes: bytes, item_value_eur: float | None, h
     exposure_ok = 38.0 <= brightness_mean <= 238.0
     sharpness_ok = sharpness_score >= 14.0
     value_unknown_guard = item_value_eur is None
-    high_value_guard = (item_value_eur is not None) and (item_value_eur > high_value_threshold)
+    high_value_guard = (high_value_threshold <= 0.0) or ((item_value_eur is not None) and (item_value_eur > high_value_threshold))
 
     rules = {
         "original_width": orig_w,
@@ -318,7 +342,9 @@ async def analyze_damage_photo(
     auto_approve_max_eur: float | None = None,
 ) -> dict[str, Any]:
     threshold = settings.high_value_human_review_eur
-    if auto_approve_max_eur is not None and math.isfinite(auto_approve_max_eur) and 0.0 <= auto_approve_max_eur <= 500.0:
+    if auto_approve_max_eur is not None:
+        if not math.isfinite(auto_approve_max_eur) or auto_approve_max_eur < 0.0 or auto_approve_max_eur > 500.0:
+            raise LiveAPIError("auto_approve_max_eur must be between 0 and 500 EUR (use 0 to disable auto-approval).", status_code=400, code="invalid_auto_approve_max_eur", retryable=False)
         threshold = round(float(auto_approve_max_eur), 2)
 
     data_url, rules = _prepare_image_and_rules(image_bytes, item_value_eur, threshold)
@@ -392,7 +418,10 @@ async def analyze_damage_photo(
         guardrail_notes.append("Item value missing or non-finite — unknown-value claims always route to human sign-off.")
     elif rules["high_value_guard_triggered"] and final_action == "auto_approve_low_value":
         final_action = "human_review"
-        guardrail_notes.append(f"Value gate triggered (€{item_value_eur:.2f} > €{threshold:.0f}) — high-value approvals require human sign-off.")
+        if threshold <= 0.0:
+            guardrail_notes.append("Auto-approval disabled (auto_approve_max_eur = 0) — all claims route to human sign-off.")
+        else:
+            guardrail_notes.append(f"Value gate triggered (€{item_value_eur:.2f} > €{threshold:.0f}) — high-value approvals require human sign-off.")
     elif final_action == "auto_approve_low_value" and (p_damage < 0.72 or p_usable < 0.65):
         final_action = "human_review"
         guardrail_notes.append("Confidence below auto-approve threshold — safely routed to human review.")
